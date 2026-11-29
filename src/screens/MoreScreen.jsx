@@ -50,7 +50,7 @@ export default function MoreScreen() {
       </Card>
 
       <p style={{ fontSize: 11, color: 'var(--muted)', textAlign: 'center', margin: '14px 0 0' }}>
-        The Midtown Hotel · Manager app<br />
+        Hotel Midtown · Manager app<br />
         Built by MACROPAGE — MR Tech Solutions Pvt. Ltd.
       </p>
     </>

@@ -1,6 +1,6 @@
-# The Midtown Hotel — Manager App (React)
+# Hotel Midtown — Manager App (React)
 
-The mobile manager app for The Midtown Hotel, rebuilt as a proper React
+The mobile manager app for Hotel Midtown, rebuilt as a proper React
 project with Vite. Same design, same data and same screens as the HTML app —
 now as components you can extend and connect to a backend.
 

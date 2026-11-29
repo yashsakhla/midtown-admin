@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api, getSession, isAdminSession, login, logout, setAuthLostHandler, uploadImage } from '../api/client';
 import {
-  buildCash, buildRegister, mapDay, dcOut, dec, emptyDb, list, mapBooking, mapCustomer, mapEntry, mapExpense, mapInvoice, mapMenu,
+  buildCash, buildRegister, mapAdvances, mapDay, mapStaySummary, dcOut, dec, emptyDb, list, mapBooking, mapCustomer, mapEntry, mapExpense, mapInvoice, mapMenu,
   mapKot, mapLaundry, mapOnline, mapRequest, mapRoom, mapRoomTypes, mapStaff, mapStock, modeOut, one, roomStatusOut
 } from '../api/mappers';
 import { normMark } from '../lib/attendance';
@@ -24,6 +24,10 @@ const roomDetails = (f) => ({
 const HotelContext = createContext(null);
 
 const PAY_KIND = { Advance: 'ADVANCE', 'Part payment': 'PART_PAYMENT', Refund: 'REFUND' };
+const STAMP_KEYS = ['checkInDate', 'checkInTime', 'checkOutDate', 'checkOutTime'];
+/** The check-in / check-out stamps that were filled in on a day-book entry. */
+const stampFields = (f) => Object.fromEntries(STAMP_KEYS.filter((k) => f[k]).map((k) => [k, f[k]]));
+
 const errCode = (e) => e?.data?.code ?? e?.data?.error?.code;
 const errEntryId = (e) => e?.data?.entryId ?? e?.data?.error?.entryId ?? e?.data?.details?.entryId;
 
@@ -361,7 +365,8 @@ export function HotelProvider({ children }) {
           customerId,
           groupKey, groupSize: picked.length, isGroupPrimary: i === 0,
           vehicle: form.vehicle && form.vehicle !== '—' ? form.vehicle : undefined,
-          checkOut: form.checkOut || addDays(form.date, nights), nights,
+          checkInDate: form.date, checkInTime: form.checkInTime || now(),
+          checkOut: form.checkOut || addDays(form.date, nights), checkOutTime: form.checkOutTime || undefined, nights,
           guests, rate: dec(rateFor(rm, guests)), bookingId: i === 0 ? (form.bookingId ?? null) : null
         });
         const stay = one(res, 'stay');
@@ -401,6 +406,18 @@ export function HotelProvider({ children }) {
     return ok;
   }, [run, toast]);
 
+  /** Removes one extra person from an occupied room; the server reprices the remaining nights. */
+  const removeGuest = useCallback((no, form) => {
+    const room = roomOf(no);
+    if (!room?.stayId) return false;
+    if (room.guests <= 1) { toast('A room needs at least one guest'); return false; }
+    const next = room.guests - 1;
+    return run(() => api.post(`/stays/${room.stayId}/guests/remove`, {
+      guestId: form.guestId || undefined, guests: next, rate: dec(rateFor(room, next)),
+      reason: (form.reason || '').trim() || undefined, businessDate: businessDate(), time: now()
+    }), `Guest removed from room ${no}`);
+  }, [run, toast]);
+
   const checkOut = useCallback((no, form) => {
     if (dayBlocked()) return false;
     const room = roomOf(no);
@@ -423,7 +440,7 @@ export function HotelProvider({ children }) {
         await postPayment(room.stayId, 'PART_PAYMENT', p.amount, p.mode,
           `${form.narration || 'Final settlement'}${rows.length > 1 ? ` (${p.mode})` : ''}`);
       }
-      await api.post(`/stays/${room.stayId}/checkout`, { businessDate: businessDate() });
+      await api.post(`/stays/${room.stayId}/checkout`, { businessDate: businessDate(), ...(form.stamps || {}) });
     }, 'Checked out — sent to housekeeping');
   }, [run]);
 
@@ -447,7 +464,9 @@ export function HotelProvider({ children }) {
     const body = {
       guests: Math.min(4, Math.max(1, Number(form.guests) || 1)),
       guestName: form.guest, vehicle: form.vehicle && form.vehicle !== '—' ? form.vehicle : undefined,
-      checkOut: form.checkOut || addDays(form.checkIn, Number(form.nights) || 1)
+      checkInDate: form.checkIn || undefined, checkInTime: form.checkInTime || undefined,
+      checkOut: form.checkOut || addDays(form.checkIn, Number(form.nights) || 1),
+      checkOutTime: form.checkOutTime || undefined
     };
     if (kind && amount) {
       body.payment = {
@@ -504,6 +523,7 @@ export function HotelProvider({ children }) {
       'Opening balance updated'), [run]);
 
   const entryBody = (form, room) => ({
+    ...stampFields(form),
     roomId: room?.id ?? null,
     guestName: (form.guest || '').trim(),
     phone: form.phone, vehicle: form.vehicle,
@@ -535,7 +555,13 @@ export function HotelProvider({ children }) {
   }, [reload, openSheet, closeSheet, toast]);
 
   const updateEntry = useCallback((id, form) =>
-    run(() => api.patch(`/entries/${id}`, entryBody(form, roomOf(form.room))), 'Entry corrected — day book updated'), [run]);
+    run(() => {
+      const body = entryBody(form, roomOf(form.room));
+      // A stamp that was filled before and is now blank is sent as null so the server clears it.
+      const before = dbRef.current.entries.find((x) => x.id === id) || {};
+      STAMP_KEYS.forEach((k) => { if (!form[k] && before[k]) body[k] = null; });
+      return api.patch(`/entries/${id}`, body);
+    }, 'Entry corrected — day book updated'), [run]);
 
   const deleteEntry = useCallback((id) =>
     run(() => api.del(`/entries/${id}`), 'Entry deleted'), [run]);
@@ -588,7 +614,7 @@ export function HotelProvider({ children }) {
         stayId: r.stayId, tableLabel: null, billTo: 'ROOM', waiterId, note: '',
         items: items.map((c) => ({ menuItemId: c.id, qty: c.q, note: '' }))
       });
-    }, 'Slip printed, charge added to folio');
+    }, 'Order saved and charged to the room');
   }, [run, toast]);
 
   /** Preparing -> Ready -> Served, or Cancelled. */
@@ -647,6 +673,17 @@ export function HotelProvider({ children }) {
       items: [{ name: form.items || 'Order', qty: 1, price: dec(amount) }],
       amount: dec(amount)
     }), 'Order added');
+  }, [run, toast]);
+
+  /** Corrects an online order. Items are only sent when they were retyped, so line detail is not lost. */
+  const updateOnlineOrder = useCallback((id, form) => {
+    const amount = Number(form.amount) || 0;
+    if (!amount) { toast('Enter the order value'); return false; }
+    if (!(form.oid || '').trim()) { toast('Enter the order id'); return false; }
+    return run(() => api.patch(`/online-orders/${id}`, {
+      platform: form.plat, orderId: form.oid.trim(), amount: dec(amount),
+      ...(form.itemsChanged ? { items: [{ name: form.items.trim() || 'Order', qty: 1, price: dec(amount) }] } : {})
+    }), 'Order updated');
   }, [run, toast]);
 
   /** Moves an online order along: PREPARING -> PICKED_UP -> DELIVERED, or CANCELLED. */
@@ -813,20 +850,50 @@ export function HotelProvider({ children }) {
 
   /* ----------------------------------------- master data: menu, stock, staff */
 
-  const addMenuItem = useCallback((form) => {
+  /** Checks the food item form and returns what the server expects, or null. */
+  const menuBody = (form) => {
     const name = (form.name || '').trim();
     const price = Number(form.price) || 0;
-    if (!name) { toast('Enter the item name'); return false; }
-    if (!price) { toast('Enter the price'); return false; }
+    if (!name) { toast('Enter the item name'); return null; }
+    if (!(price > 0)) { toast('Enter the price'); return null; }
+    return {
+      name, description: form.description || '', price: dec(price),
+      category: (form.category || '').trim() || 'Main', isVeg: form.veg !== 'non'
+    };
+  };
+
+  const addMenuItem = useCallback((form) => {
+    const body = menuBody(form);
+    if (!body) return false;
     return run(async () => {
       const photoUrl = form.image ? await uploadImage(form.image) : undefined;
-      await api.post('/menu', {
-        name, description: form.description || '', price: dec(price),
-        category: (form.category || '').trim() || 'Main', isVeg: form.veg !== 'non', available: true,
-        photoUrl
-      });
-    }, `${name} added to the menu`);
+      await api.post('/menu', { ...body, available: true, photoUrl });
+    }, `${body.name} added to the menu`);
   }, [run, toast]);
+
+  const updateMenuItem = useCallback((id, form) => {
+    const body = menuBody(form);
+    if (!body) return false;
+    return run(async () => {
+      const photoUrl = form.image ? await uploadImage(form.image) : undefined;     // omitted keeps the current photo
+      await api.patch(`/menu/${id}`, { ...body, photoUrl });
+    }, `${body.name} updated`);
+  }, [run, toast]);
+
+  const deleteMenuItem = useCallback((id) =>
+    run(() => api.del(`/menu/${id}`), 'Food item deleted', { close: false }), [run]);
+
+  /* ------------------------------------------------ read-only detail lookups */
+
+  /** Guest, payment and price history of one stay; null when it cannot be loaded. */
+  const fetchStaySummary = useCallback(async (stayId) => {
+    try { return mapStaySummary(await api.get(`/stays/${stayId}/summary`)); } catch { return null; }
+  }, []);
+
+  /** Salary advances taken by one person in a month (YYYY-MM); null when it cannot be loaded. */
+  const fetchStaffAdvances = useCallback(async (staffId, month) => {
+    try { return mapAdvances(await api.get(`/staff/${staffId}/advances`, { month })); } catch { return null; }
+  }, []);
 
   const addStock = useCallback((form) => {
     const item = (form.item || '').trim();
@@ -886,21 +953,23 @@ export function HotelProvider({ children }) {
     actions: {
       setDate, viewDate, setOpening, startDay,
       addRoom, updateRoom, deleteRoom, setRoomStatus, markAllClean,
-      checkIn, checkOut, shiftRoom, addGuest,
+      checkIn, checkOut, shiftRoom, addGuest, removeGuest, updateOnlineOrder,
       lookupCustomer, loadCustomer, uploadCustomerDoc,
       addEntry, updateEntry, deleteEntry, closeDay,
       settleBill, sendKot, updateKotStatus, addLaundryOrder, updateLaundryStatus, addOnlineOrder, updateOnlineStatus,
       addBooking, updateBooking, deleteBooking, adjustStock, setAttendance, addExpense, addExtraNights,
       payExpenseDue, updateExpense, deleteExpense, customerCredit, addMenuItem, addStock, updateStock, deleteStock, addStaff, updateStaff, deleteStaff, fetchAttendance,
+      updateMenuItem, deleteMenuItem, fetchStaySummary, fetchStaffAdvances,
       updateGuestStay, deleteStay, saveInvoice, updateRequest
     }
   }), [
     fullDb, tab, sheet, toastMsg, openSheet, closeSheet, toast, authed, loading, signIn, signOut, reload, isAdmin, attVersion,
-    setDate, viewDate, setOpening, startDay, addRoom, updateRoom, deleteRoom, setRoomStatus, markAllClean, checkIn, checkOut, shiftRoom, addGuest,
+    setDate, viewDate, setOpening, startDay, addRoom, updateRoom, deleteRoom, setRoomStatus, markAllClean, checkIn, checkOut, shiftRoom, addGuest, removeGuest, updateOnlineOrder,
     lookupCustomer, loadCustomer, uploadCustomerDoc,
     addEntry, updateEntry, deleteEntry, closeDay, settleBill, sendKot, updateKotStatus, addLaundryOrder, updateLaundryStatus,
     addOnlineOrder, updateOnlineStatus, addBooking, updateBooking, deleteBooking, adjustStock, setAttendance, addExpense, addExtraNights,
     payExpenseDue, updateExpense, deleteExpense, customerCredit, addMenuItem, addStock, updateStock, deleteStock, addStaff, updateStaff, deleteStaff, fetchAttendance,
+    updateMenuItem, deleteMenuItem, fetchStaySummary, fetchStaffAdvances,
     updateGuestStay, deleteStay, saveInvoice, updateRequest
   ]);
 

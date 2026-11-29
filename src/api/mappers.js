@@ -2,8 +2,8 @@
  * Translates between backend payloads and the shapes the screens use.
  * Every reader is defensive: the UI keeps working if a field is missing.
  */
-import { today } from '../lib/format';
-import { categoryOf } from '../lib/rooms';
+import { timeValue, today } from '../lib/format';
+import { normalizeCategory } from '../lib/rooms';
 
 export const list = (d) => (Array.isArray(d) ? d : d?.data ?? d?.items ?? d?.results ?? []);
 export const one = (d, key) => d?.[key] ?? d?.data?.[key] ?? d?.data ?? d;
@@ -22,7 +22,7 @@ const hhmm = (v) => {
 };
 const dateOnly = (v) => (v ? String(v).slice(0, 10) : '');
 
-const MODE_IN = { CASH: 'Cash', UPI: 'UPI', CARD: 'Card', BANK: 'Bank', ROOM_CHARGE: 'Room charge' };
+const MODE_IN = { CASH: 'Cash', UPI: 'UPI', CARD: 'Card', BANK: 'Bank', ACCOUNT_TRANSFER: 'Account transfer', ROOM_CHARGE: 'Room charge' };
 export const modeIn = (m) => MODE_IN[String(m || '').toUpperCase()] || title(m) || 'Cash';
 export const modeOut = (m) => String(m || 'Cash').toUpperCase().replace(/\s+/g, '_');
 export const dcIn = (d) => (String(d || '').toUpperCase() === 'DEBIT' ? 'debit' : 'credit');
@@ -67,7 +67,7 @@ export function mapRoom(r, typeById) {
     no: String(r.number ?? r.roomNumber ?? r.no),
     floor: n(r.floor) || 1,
     type,
-    category: r.category ?? categoryOf(type),
+    category: normalizeCategory(r.category, type),
     singleRate,
     doubleRate,
     guests: n(stay?.guests) || 1,
@@ -90,6 +90,11 @@ export function mapRoom(r, typeById) {
     vehicle: stay?.vehicle || '—',
     checkIn: dateOnly(stay?.checkInDate ?? stay?.checkIn ?? stay?.checkedInAt),
     checkOut: dateOnly(stay?.checkOutDate ?? stay?.checkOut ?? stay?.expectedCheckOut),
+    checkInTime: timeValue(stay?.checkInTime ?? stay?.checkedInAt),
+    checkOutTime: timeValue(stay?.checkOutTime ?? stay?.expectedCheckOutTime),
+    // Extra people in the room, besides the main guest.
+    companions: (stay?.additionalGuests ?? []).filter((g) => !g.isPrimary && !g.removedAt)
+      .map((g) => ({ id: g.id, name: g.name ?? '', phone: g.phone ?? '' })),
     nights,
     rate: singleRate,
     folio: stay ? n(stay.balance ?? stay.folioBalance ?? Math.max(0, rate * nights - paid)) : 0
@@ -121,6 +126,8 @@ export function mapEntry(e, roomById) {
     dc: dcIn(e.dc ?? e.do),
     amount: n(e.amount),
     narration: e.narration ?? '',
+    checkInDate: dateOnly(e.checkInDate), checkInTime: timeValue(e.checkInTime),
+    checkOutDate: dateOnly(e.checkOutDate), checkOutTime: timeValue(e.checkOutTime),
     source: String(e.source || 'MANUAL').toUpperCase(),
     shortfall: n(e.shortfall)
   };
@@ -241,6 +248,36 @@ export const mapCustomer = (c) => {
   };
 };
 
+/* ----------------------------------------------------------- detail views */
+
+/** GET /stays/:id/summary. Throws on an unexpected shape, so the screen never shows it as "nothing yet". */
+export function mapStaySummary(raw) {
+  const s = raw?.data ?? raw;
+  if (!Array.isArray(s?.guests) || !Array.isArray(s?.payments) || !Array.isArray(s?.changes)) throw new Error('Unexpected stay summary');
+  return {
+    guests: s.guests.map((g) => ({
+      id: g.id, name: g.name ?? '', phone: g.phone ?? '', isPrimary: !!g.isPrimary,
+      docType: g.documentType ? title(g.documentType) : '', addedAt: dateOnly(g.addedAt), removedAt: dateOnly(g.removedAt)
+    })),
+    payments: s.payments.map((p) => ({
+      id: p.id, type: title(p.kind ?? p.type), mode: modeIn(p.mode), dc: dcIn(p.dc), amount: n(p.amount),
+      date: dateOnly(p.businessDate ?? p.createdAt), time: timeValue(p.time ?? p.createdAt), narration: p.narration ?? ''
+    })),
+    changes: s.changes.map((c) => ({
+      id: c.id, label: c.label || title(c.kind), amount: n(c.amount), fromRate: n(c.fromRate), toRate: n(c.toRate),
+      date: dateOnly(c.businessDate ?? c.createdAt), time: timeValue(c.time ?? c.createdAt), by: c.byName ?? ''
+    }))
+  };
+}
+
+/** GET /staff/:id/advances. */
+export function mapAdvances(raw) {
+  const a = raw?.data ?? raw;
+  if (!Array.isArray(a?.items)) throw new Error('Unexpected advances response');
+  const items = a.items.map((x) => ({ id: x.id, amount: n(x.amount), date: dateOnly(x.businessDate ?? x.date) }));
+  return { items, total: items.reduce((t, x) => t + x.amount, 0) };
+}
+
 /* ------------------------------------------------------------ the rest */
 
 export const mapMenu = (raw) =>
@@ -255,14 +292,16 @@ export function mapKot(k, roomByStay = {}) {
   const items = (k.items ?? k.lines ?? []).map((i) => ({
     n: i.name ?? i.menuItem?.name ?? i.itemName ?? 'Item',
     q: n(i.qty ?? i.quantity ?? 1),
-    p: n(i.price ?? i.unitPrice ?? i.menuItem?.price)
+    p: n(i.price ?? i.unitPrice ?? i.menuItem?.price),
+    id: i.menuItemId ?? i.menuItem?.id, c: i.category ?? i.menuItem?.category ?? ''
   }));
   const raw = String(k.status || 'PREPARING').toUpperCase();
   return {
     id: k.id, no: k.number ?? k.kotNumber ?? '', stayId: k.stayId ?? null,
     room: String(roomByStay[k.stayId]?.no ?? k.roomNumber ?? ''),
     table: k.tableLabel ?? '', billTo: k.billTo ?? '', waiter: k.waiterName ?? k.waiter?.name ?? '',
-    items, time: hhmm(k.time ?? k.createdAt),
+    items, time: timeValue(k.time ?? k.createdAt),
+    date: dateOnly(k.businessDate),
     status: KOT_STATUS[raw] || title(raw),
     amount: n(k.total ?? k.amount) || items.reduce((t, i) => t + i.q * i.p, 0)
   };
@@ -294,6 +333,7 @@ export function mapOnline(o) {
     : String(o.items ?? '');
   return {
     id: o.id, plat: o.platform, oid: o.orderId, items,
+    lines: Array.isArray(o.items) ? o.items.map((i) => ({ n: i.name ?? 'Item', q: n(i.qty ?? 1), p: n(i.price) })) : [],
     amount: n(o.amount), status: title(o.status) || 'Preparing',
     time: hhmm(o.time ?? o.createdAt)
   };

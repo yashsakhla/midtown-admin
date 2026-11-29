@@ -47,3 +47,9 @@ export const revPar = (db) => {
 };
 
 export const PAYMENT_MODES = ['Cash', 'UPI', 'Card', 'Bank'];
+
+export const ACCOUNT_TRANSFER = 'Account transfer';
+/** Checkout also takes an account transfer. */
+export const CHECKOUT_MODES = [...PAYMENT_MODES, ACCOUNT_TRANSFER];
+/** Who to call when a guest pays by account transfer. */
+export const TRANSFER_CONTACT = { name: 'Rishab', phone: '7024387680' };

@@ -1,16 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { foodImg } from '../assets';
 import Card from '../components/Card';
 import Field, { Row2 } from '../components/Field';
 import { Kpi, KpiGrid } from '../components/Kpi';
+import KotSummary from '../components/KotSummary';
 import ListRow from '../components/ListRow';
 import Pill from '../components/Pill';
 import Stepper from '../components/Stepper';
-import { money } from '../lib/format';
-import { printSlip } from '../lib/print';
+import { fmtClock, money, now } from '../lib/format';
+import { kotStream, kotWho } from '../lib/kot';
+import { printKot } from '../lib/print';
 import { useHotel } from '../store/HotelContext';
-
-const GST_RATE = 0.05;
 
 export default function FoodScreen() {
   const { db, openSheet, actions } = useHotel();
@@ -22,10 +22,11 @@ export default function FoodScreen() {
 
   const MENU = db.menu;
   const cats = useMemo(() => ['All', ...new Set(MENU.map((m) => m.c))], [MENU]);
-  const list = MENU.filter((m) => menuCat === 'All' || m.c === menuCat);
+  // If the last item of the picked category was edited or deleted, show everything again.
+  const shownCat = cats.includes(menuCat) ? menuCat : 'All';
+  const list = MENU.filter((m) => shownCat === 'All' || m.c === shownCat);
 
   const sub = cart.reduce((s, c) => s + c.p * c.q, 0);
-  const gst = Math.round(sub * GST_RATE);
 
   const addToCart = (item) =>
     setCart((prev) => {
@@ -42,14 +43,34 @@ export default function FoodScreen() {
         .filter((c) => c.q > 0)
     );
 
-  const settle = async () => {
+  // The open bill follows menu edits: new name and price, and deleted items drop out.
+  useEffect(() => {
+    setCart((prev) => prev.flatMap((c) => {
+      const m = MENU.find((x) => x.id === c.id);
+      return m ? [{ ...c, n: m.n, p: m.p }] : [];
+    }));
+  }, [MENU]);
+
+  /** Prints only. Nothing is sent to the server. */
+  const printOnly = () => {
     if (!cart.length) return;
-    const who = table || 'Walk-in';
-    const ok = await actions.settleBill(cart, who, mode);
-    if (!ok) return;
-    printSlip({ title: 'TAX INVOICE', who, items: cart, withTax: true });
+    printKot({ stream: 'Restaurant (dine-in / counter)', who: table || 'Walk-in', items: cart, menu: MENU, mode, time: now() });
+  };
+
+  /** Saves and settles only. Nothing is printed. */
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    if (!cart.length || saving) return;
+    setSaving(true);
+    const ok = await actions.settleBill(cart, table || 'Walk-in', mode);
+    setSaving(false);
+    if (ok === false) return;
     setCart([]);
     setTable('');
+  };
+
+  const removeItem = (m) => {
+    if (window.confirm(`Delete "${m.n}" from the menu? Past orders keep it.`)) actions.deleteMenuItem(m.id);
   };
 
   const live = db.online.filter((o) => o.status !== 'Cancelled');
@@ -76,6 +97,8 @@ export default function FoodScreen() {
         <Kpi value={running} label="Orders running" />
       </KpiGrid>
 
+      {/* Two independent columns on desktop; on a phone the blocks stack in the order set in index.css. */}
+      <div className="food-col food-main">
       <Card title="Online orders">
         {db.online.map((o) => {
           const closed = o.status === 'Delivered' || o.status === 'Cancelled';
@@ -95,8 +118,9 @@ export default function FoodScreen() {
                     </select>
                   )}
                   {!cancelled && (
-                    <div style={{ marginTop: 6 }}>
-                      <button className="btn sm" onClick={() => openSheet('bill', { kind: 'online', id: o.id })}>Print bill</button>
+                    <div style={{ marginTop: 6, display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+                      <button className="btn sm" onClick={() => openSheet('editOnlineOrder', { id: o.id })}>Edit</button>
+                      <button className="btn sm" onClick={() => openSheet('bill', { kind: 'online', id: o.id })}>Print KOT</button>
                     </div>
                   )}
                 </div>
@@ -109,14 +133,54 @@ export default function FoodScreen() {
         </ListRow>
       </Card>
 
+      <div className="food-bill">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '4px 0 10px' }}>
+        <h3 style={{ margin: 0 }}>Restaurant billing</h3>
+        <button className="btn sm" onClick={() => openSheet('addMenuItem')}>+ Add food item</button>
+      </div>
+
+      <div className="chips">
+        {cats.map((c) => (
+          <button key={c} className={shownCat === c ? 'on' : ''} onClick={() => setMenuCat(c)}>{c}</button>
+        ))}
+      </div>
+
+      <div className="menu">
+        {list.map((m) => (
+          <div key={m.id ?? m.n} className="mwrap">
+            <button className="mcard" onClick={() => addToCart(m)}>
+              <img src={m.img || foodImg(m.n)} alt={m.n} />
+              <div className="mb">
+                <div className="mn">{m.n}</div>
+                <div className="mp">{money(m.p)}</div>
+              </div>
+            </button>
+            <div className="mactions">
+              <button type="button" className="btn sm" aria-label={`Edit ${m.n}`} onClick={() => openSheet('editMenuItem', { id: m.id })}>Edit</button>
+              <button type="button" className="btn sm dg" aria-label={`Delete ${m.n}`} onClick={() => removeItem(m)}>Delete</button>
+            </div>
+          </div>
+        ))}
+      </div>
+      </div>
+      </div>
+
+      <div className="food-col food-side">
       <Card title="Kitchen orders (KOT)">
         {db.kots.length ? db.kots.map((k) => {
           const done = k.status === 'Served' || k.status === 'Cancelled';
           return (
             <ListRow
               key={k.id}
-              title={`${k.room ? `Room ${k.room}` : k.table || 'Walk-in'}${k.no ? ` · KOT ${k.no}` : ''}`}
-              sub={`${k.items.map((i) => `${i.q}× ${i.n}`).join(', ')}${k.time ? ` · ${k.time}` : ''}${k.waiter ? ` · ${k.waiter}` : ''}`}
+              title={`${kotWho(k)}${k.no ? ` · KOT ${k.no}` : ''}`}
+              sub={
+                <>
+                  <span style={{ display: 'block' }}>{[kotStream(k), k.time && fmtClock(k.time), k.waiter].filter(Boolean).join(' · ')}</span>
+                  {k.items.map((i, n) => (
+                    <span key={n} style={{ display: 'block' }}>{i.q} × {i.n} @ {money(i.p)} = {money(i.q * i.p)}</span>
+                  ))}
+                </>
+              }
               right={
                 <div style={{ textAlign: 'right' }}>
                   <div className="num" style={{ color: k.status === 'Cancelled' ? 'var(--muted)' : 'var(--ink)', textDecoration: k.status === 'Cancelled' ? 'line-through' : 'none' }}>{money(k.amount)}</div>
@@ -130,7 +194,7 @@ export default function FoodScreen() {
                   )}
                   {k.status !== 'Cancelled' && (
                     <div style={{ marginTop: 6 }}>
-                      <button className="btn sm" onClick={() => openSheet('bill', { kind: 'kot', id: k.id })}>Print bill</button>
+                      <button className="btn sm" onClick={() => openSheet('bill', { kind: 'kot', id: k.id })}>Print KOT</button>
                     </div>
                   )}
                 </div>
@@ -142,33 +206,10 @@ export default function FoodScreen() {
         )}
       </Card>
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '16px 0 10px' }}>
-        <h3 style={{ margin: 0 }}>Restaurant billing</h3>
-        <button className="btn sm" onClick={() => openSheet('addMenuItem')}>+ Add food item</button>
-      </div>
-
-      <div className="chips">
-        {cats.map((c) => (
-          <button key={c} className={menuCat === c ? 'on' : ''} onClick={() => setMenuCat(c)}>{c}</button>
-        ))}
-      </div>
-
-      <div className="menu">
-        {list.map((m) => (
-          <button key={m.n} className="mcard" onClick={() => addToCart(m)}>
-            <img src={m.img || foodImg(m.n)} alt={m.n} />
-            <div className="mb">
-              <div className="mn">{m.n}</div>
-              <div className="mp">{money(m.p)}</div>
-            </div>
-          </button>
-        ))}
-      </div>
-
       {cart.length > 0 && (
+        <div className="food-cart">
         <Card
           title="Current bill"
-          style={{ marginTop: 14 }}
           action={<button className="btn sm" onClick={() => setCart([])}>Clear</button>}
           body
         >
@@ -191,11 +232,9 @@ export default function FoodScreen() {
 
           <table>
             <tbody>
-              <tr><td>Subtotal</td><td className="rt num">{money(sub)}</td></tr>
-              <tr><td>CGST 2.5% + SGST 2.5%</td><td className="rt num">{money(gst)}</td></tr>
               <tr>
                 <td><b>Total</b></td>
-                <td className="rt num" style={{ fontSize: 16, color: 'var(--ink)' }}>{money(sub + gst)}</td>
+                <td className="rt num" style={{ fontSize: 16, color: 'var(--ink)' }}>{money(sub)}</td>
               </tr>
             </tbody>
           </table>
@@ -212,9 +251,21 @@ export default function FoodScreen() {
             </Row2>
           </div>
 
-          <button className="btn p" onClick={settle}>Settle &amp; print bill</button>
+          <Row2>
+            <button type="button" className="btn" onClick={printOnly}>Print KOT</button>
+            <button type="button" className="btn p" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save & settle bill'}</button>
+          </Row2>
+          <p style={{ fontSize: 11.5, color: 'var(--muted)', margin: '8px 0 0' }}>
+            Print KOT does not save. Save &amp; settle bill records the order and payment without printing.
+          </p>
         </Card>
+        </div>
       )}
+      </div>
+
+      <div className="food-sum">
+        <KotSummary kots={db.kots} date={db.date} menu={MENU} />
+      </div>
     </>
   );
 }

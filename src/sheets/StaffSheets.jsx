@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import Field, { Row2 } from '../components/Field';
 import { Kpi, KpiGrid } from '../components/Kpi';
 import Pill from '../components/Pill';
+import SalaryPanel from '../components/SalaryPanel';
 import Sheet from '../components/Sheet';
 import {
   MARKS, markLabel, monthCells, monthOf, monthRange, monthTitle, shiftMonth
@@ -58,6 +59,8 @@ function StaffHistory({ staff, today }) {
         <span className="pct"><b>{pct}%</b> attendance</span>
       </div>
 
+      <div className="att-body">
+      <div className="att-left">
       {state === 'error' ? (
         <div className="bk-alert">Attendance history could not be loaded. Check the server connection and try again.</div>
       ) : (
@@ -80,6 +83,13 @@ function StaffHistory({ staff, today }) {
       <div className="att-legend">
         <span><i className="m-P" />Present</span><span><i className="m-A" />Absent</span>
         <span><i className="m-L" />Leave</span><span><i className="m-none" />Not marked</span>
+      </div>
+      </div>
+      <SalaryPanel
+        staff={staff} ym={ym} title={monthTitle(ym)} days={days.length} ready={state === 'ok'}
+        present={count('P')} leave={count('L')} absent={count('A')}
+        unmarked={days.filter((d) => d < today && !marks[d]).length}
+      />
       </div>
     </div>
   );

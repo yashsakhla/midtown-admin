@@ -6,7 +6,9 @@ import { roomImg } from '../assets';
 import Field, { Row2 } from '../components/Field';
 import Pill from '../components/Pill';
 import Sheet from '../components/Sheet';
-import { addDays, fmtDate, money } from '../lib/format';
+import StampFields from '../components/StampFields';
+import StayDetail from '../components/StayDetail';
+import { addDays, fmtDate, money, now } from '../lib/format';
 import { GUEST_OPTIONS, ROOM_CATEGORIES, ROOM_FEATURES, EXTRA_GUEST_CHARGE, extraChargeOf, extraGuests, nightsLeft, rateFor, shiftPreview } from '../lib/rooms';
 import { useHotel } from '../store/HotelContext';
 
@@ -64,6 +66,12 @@ export function RoomSheet({ no }) {
         <button className="btn" disabled={room.guests >= 4} onClick={() => openSheet('addGuest', { no })}>
           Add another guest{room.guests >= 4 ? ' (room full)' : ''}
         </button>
+        {room.guests > 1 && (
+          <>
+            <div style={{ height: 8 }} />
+            <button className="btn" onClick={() => openSheet('removeGuest', { no })}>Remove a guest</button>
+          </>
+        )}
       </>
     ),
     dirty: (
@@ -104,7 +112,7 @@ export function RoomSheet({ no }) {
         </>
       }
     >
-      <RoomGallery room={room} />
+      {room.status !== 'occupied' && <RoomGallery room={room} />}
       <Pill tone={tone}>{text}</Pill>
       {room.prebook && (
         <div className="pb-box">
@@ -132,6 +140,9 @@ export function RoomSheet({ no }) {
         </div>
       )}
 
+      {room.stayId && <StayDetail room={room} />}
+
+      {room.stayId && <h3 style={{ margin: '18px 0 0', fontSize: 14 }}>Room information</h3>}
       <table style={{ marginTop: 12 }}>
         <tbody>
           <tr><td>Category</td><td className="rt">{room.category}</td></tr>
@@ -141,17 +152,6 @@ export function RoomSheet({ no }) {
           {room.beds && <tr><td>Beds</td><td className="rt">{room.beds}</td></tr>}
           {(room.size || room.sizeSqft) && <tr><td>Size</td><td className="rt">{[room.size, room.sizeSqft ? `${room.sizeSqft} sq ft` : ''].filter(Boolean).join(' · ')}</td></tr>}
           {room.sleeps && <tr><td>Sleeps</td><td className="rt num">{room.sleeps}</td></tr>}
-          {room.guest && (
-            <>
-              <tr><td>Guests / rate</td><td className="rt num">{room.guests} · {money(room.stayRate)}/night</td></tr>
-              <tr><td>Guest</td><td className="rt">{room.guest}</td></tr>
-              <tr><td>Phone</td><td className="rt num">{room.phone}</td></tr>
-              <tr><td>Vehicle</td><td className="rt">{room.vehicle}</td></tr>
-              <tr><td>Folio balance</td><td className="rt num">{money(room.folio)}</td></tr>
-              <tr><td>Check-in</td><td className="rt num">{room.checkIn || '—'}</td></tr>
-              <tr><td>Check-out</td><td className="rt num">{room.checkOut || '—'}</td></tr>
-            </>
-          )}
         </tbody>
       </table>
       <div style={{ height: 14 }} />
@@ -241,7 +241,7 @@ export function CheckInSheet({ room: preselected }) {
     room: preselected || free[0]?.no || '',
     guest: pbToday?.guest || '', phone: pbToday?.phone || '', vehicle: '', guests: String(Math.min(4, pbToday?.pax || 1)),
     bookingId: pbToday?.id ?? null, doc: emptyDoc(), extraRooms: [],
-    date: db.date, nights: '1', checkOut: addDays(db.date, 1),
+    date: db.date, checkInTime: now(), nights: '1', checkOut: addDays(db.date, 1), checkOutTime: '12:00',
     amount: '', mode: 'Cash', dc: 'credit', narration: ''
   });
 
@@ -375,12 +375,9 @@ export function CheckInSheet({ room: preselected }) {
         </>
       )}
 
-      <Row2>
-        <Field label="Check-in date" type="date" value={form.date} onChange={setDate} />
-        <Field label="Nights" type="number" value={form.nights} onChange={setNights} />
-      </Row2>
-
-      <Field label="Check-out date (stay ends)" type="date" value={form.checkOut} onChange={set('checkOut')} />
+      <StampFields label="Check-in" date={form.date} time={form.checkInTime} onDate={setDate} onTime={set('checkInTime')} />
+      <Field label="Nights" type="number" value={form.nights} onChange={setNights} />
+      <StampFields label="Check-out" date={form.checkOut} time={form.checkOutTime} onDate={set('checkOut')} onTime={set('checkOutTime')} />
 
       {picked && (
         <table>
@@ -545,6 +542,57 @@ export function AddGuestSheet({ no }) {
   );
 }
 
+/* ----------------------------------------------------------- remove a guest */
+
+export function RemoveGuestSheet({ no }) {
+  const { db, actions } = useHotel();
+  const room = db.rooms.find((r) => r.no === no);
+  const [form, setForm] = useState({ guestId: '', reason: '' });
+  if (!room) return null;
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  const alone = room.guests <= 1;
+  const next = Math.max(1, room.guests - 1);
+  const newRate = rateFor(room, next);
+  const left = nightsLeft(room, db.date);
+  const perNight = newRate - room.stayRate;
+
+  return (
+    <Sheet
+      title={`Remove a guest — room ${no}`}
+      footer={
+        <button className="btn p" disabled={alone} onClick={() => actions.removeGuest(no, form)}>
+          Remove guest &amp; update price
+        </button>
+      }
+    >
+      <Field label="Main guest (stays in the room)" value={room.guest || ''} disabled readOnly />
+      {room.companions.length > 0 && (
+        <Field as="select" label="Who is leaving?" value={form.guestId} onChange={set('guestId')}>
+          <option value="">Not named — just reduce the count</option>
+          {room.companions.map((g) => <option key={g.id} value={g.id}>{[g.name || 'Unnamed guest', g.phone].filter(Boolean).join(' · ')}</option>)}
+        </Field>
+      )}
+      <Field label="Reason (optional)" value={form.reason} onChange={set('reason')} />
+
+      <table style={{ marginTop: 4 }}>
+        <tbody>
+          <tr><td>Now — {room.guests} guest{room.guests === 1 ? '' : 's'}</td><td className="rt num">{money(room.stayRate)} / night</td></tr>
+          <tr><td>After — {next} guest{next === 1 ? '' : 's'}</td><td className="rt num">{money(newRate)} / night</td></tr>
+          <tr><td>Change per night</td><td className="rt num">{perNight > 0 ? '+' : ''}{money(perNight)}</td></tr>
+          <tr>
+            <td><b>Bill change · {left} night{left === 1 ? '' : 's'} left</b></td>
+            <td className="rt num" style={{ color: 'var(--ink)' }}>{money(perNight * left)}</td>
+          </tr>
+        </tbody>
+      </table>
+      <p style={{ fontSize: 12, color: 'var(--muted)', margin: '8px 0 14px' }}>
+        {alone ? 'The main guest cannot be removed. Use check out instead.' : 'Nights already stayed keep the old price.'}
+      </p>
+    </Sheet>
+  );
+}
+
 /* ------------------------------------------------------------ room features */
 
 /** Beds, size, capacity and the short description shown for a room. */
@@ -597,7 +645,8 @@ export function EditRoomSheet({ no }) {
     const category = e.target.value;
     setForm((f) => ({ ...f, category, type: ROOM_CATEGORIES[category].includes(f.type) ? f.type : ROOM_CATEGORIES[category][0] }));
   };
-  const types = ROOM_CATEGORIES[form.category];
+  const listed = ROOM_CATEGORIES[form.category];
+  const types = listed.includes(form.type) ? listed : [form.type, ...listed];
 
   return (
     <Sheet

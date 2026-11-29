@@ -31,10 +31,10 @@ export default function HomeScreen() {
   return (
     <>
       <div className="hero">
-        <img src={HERO} alt="The Midtown Hotel" />
+        <img src={HERO} alt="Hotel Midtown" />
         <div className="ov">
           <div className="eyebrow">Welcome to</div>
-          <h2>The Midtown Hotel</h2>
+          <h2>Hotel Midtown</h2>
           <p>
             {countRooms(db, 'occupied')} occupied · {arrivals} arrivals · {pendingReq} pending requests
           </p>

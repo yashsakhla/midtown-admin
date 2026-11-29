@@ -24,7 +24,7 @@ export default function LoginScreen() {
     <div className="login">
       <form className="login-card" onSubmit={submit}>
         <div className="login-mark" aria-hidden="true">&#10052;</div>
-        <h1>The Midtown Hotel</h1>
+        <h1>Hotel Midtown</h1>
         <p>Sign in to the manager app</p>
 
         <div className="f">

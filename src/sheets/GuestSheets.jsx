@@ -3,6 +3,7 @@ import Field, { Row2 } from '../components/Field';
 import ListRow from '../components/ListRow';
 import Pill from '../components/Pill';
 import Sheet from '../components/Sheet';
+import StampFields from '../components/StampFields';
 import { addDays, fmtDate, money } from '../lib/format';
 import { GUEST_OPTIONS } from '../lib/rooms';
 import { occupiedRooms, PAYMENT_MODES } from '../lib/selectors';
@@ -80,6 +81,8 @@ export function EditGuestSheet({ no }) {
     checkIn: room?.checkIn || db.date,
     guests: String(room?.guests || 1),
     nights: String(room?.nights || 1),
+    checkInTime: room?.checkInTime || '',
+    checkOutTime: room?.checkOutTime || '',
     checkOut: room?.checkOut || addDays(room?.checkIn || db.date, room?.nights || 1),
     folio: String(room?.folio ?? 0),
     payType: '', payAmount: '', payMode: 'Cash', payNarration: ''
@@ -117,6 +120,12 @@ export function EditGuestSheet({ no }) {
           <button className="btn" disabled={room.guests >= 4} onClick={() => openSheet('addGuest', { no })}>
             Add another guest
           </button>
+          {room.guests > 1 && (
+            <>
+              <div style={{ height: 8 }} />
+              <button className="btn" onClick={() => openSheet('removeGuest', { no })}>Remove a guest</button>
+            </>
+          )}
           <div style={{ height: 8 }} />
           <button className="btn" onClick={() => openSheet('checkOut', { no })}>
             Check out &amp; settle
@@ -132,12 +141,10 @@ export function EditGuestSheet({ no }) {
       <Field as="select" label="Number of guests" value={form.guests} onChange={set('guests')}>
         {GUEST_OPTIONS.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
       </Field>
+      <StampFields label="Check-in" date={form.checkIn} time={form.checkInTime} onDate={setCheckIn} onTime={set('checkInTime')} />
+      <StampFields label="Check-out" date={form.checkOut} time={form.checkOutTime} onDate={set('checkOut')} onTime={set('checkOutTime')} />
       <Row2>
-        <Field label="Check-in" type="date" value={form.checkIn} onChange={setCheckIn} />
         <Field label="Nights" type="number" value={form.nights} onChange={setNights} />
-      </Row2>
-      <Row2>
-        <Field label="Check-out (stay ends)" type="date" value={form.checkOut} onChange={set('checkOut')} />
         <Field label="Folio balance" type="number" value={form.folio} onChange={set('folio')} />
       </Row2>
 

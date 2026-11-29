@@ -2,7 +2,8 @@ import { useState } from 'react';
 import Field, { Row2 } from '../components/Field';
 import Pill from '../components/Pill';
 import Sheet from '../components/Sheet';
-import { addDays, fmtDate, money } from '../lib/format';
+import StampFields from '../components/StampFields';
+import { addDays, fmtDate, fmtStamp, money } from '../lib/format';
 import { sourceLabel } from '../api/mappers';
 import { cashInHand, closingBalance, PAYMENT_MODES, totalPayout, totalReceipt } from '../lib/selectors';
 import { useHotel } from '../store/HotelContext';
@@ -12,13 +13,24 @@ const ENTRY_TYPES = [
   'Refund', 'Other receipt', 'Restaurant', 'Expense', 'Withdraw'
 ];
 
+const NO_STAMPS = { checkInDate: '', checkInTime: '', checkOutDate: '', checkOutTime: '' };
+
+function EntryStamps({ form, set }) {
+  return (
+    <>
+      <StampFields label="Check-in" date={form.checkInDate} time={form.checkInTime} onDate={set('checkInDate')} onTime={set('checkInTime')} />
+      <StampFields label="Check-out" date={form.checkOutDate} time={form.checkOutTime} onDate={set('checkOutDate')} onTime={set('checkOutTime')} />
+    </>
+  );
+}
+
 /* ------------------------------------------------------------- new entry */
 
 export function EntrySheet() {
   const { db, actions } = useHotel();
   const [form, setForm] = useState({
     room: '', guest: '', phone: '', vehicle: '',
-    type: 'Advance', mode: 'Cash', dc: 'credit', amount: '', narration: ''
+    type: 'Advance', mode: 'Cash', dc: 'credit', amount: '', narration: '', ...NO_STAMPS
   });
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const withdraw = form.type === 'Withdraw';
@@ -27,7 +39,7 @@ export function EntrySheet() {
   const setType = (e) => {
     const type = e.target.value;
     setForm((f) => (type === 'Withdraw'
-      ? { ...f, type, dc: 'debit', mode: 'Bank', room: '', phone: '', vehicle: '' }
+      ? { ...f, type, dc: 'debit', mode: 'Bank', room: '', phone: '', vehicle: '', ...NO_STAMPS }
       : { ...f, type, ...(f.type === 'Withdraw' ? { dc: 'credit', mode: 'Cash' } : {}) }));
   };
 
@@ -40,7 +52,10 @@ export function EntrySheet() {
       room: no,
       guest: r?.guest || f.guest,
       phone: r?.phone || f.phone,
-      vehicle: r?.vehicle || f.vehicle
+      vehicle: r?.vehicle || f.vehicle,
+      // The stamps belong to the picked room's stay, so they are replaced, never carried over.
+      checkInDate: r?.checkIn || '', checkInTime: r?.checkInTime || '',
+      checkOutDate: r?.checkOut || '', checkOutTime: r?.checkOutTime || ''
     }));
   };
 
@@ -78,6 +93,7 @@ export function EntrySheet() {
             <Field label="Phone" type="tel" value={form.phone} onChange={set('phone')} />
             <Field label="Vehicle" value={form.vehicle} onChange={set('vehicle')} />
           </Row2>
+          <EntryStamps form={form} set={set} />
         </>
       )}
 
@@ -135,6 +151,8 @@ export function EntryViewSheet({ id }) {
           <tr><td>Customer</td><td className="rt">{e.guest || '—'}</td></tr>
           <tr><td>Phone</td><td className="rt num">{e.phone || '—'}</td></tr>
           <tr><td>Vehicle</td><td className="rt">{e.vehicle || '—'}</td></tr>
+          <tr><td>Check-in</td><td className="rt num">{fmtStamp(e.checkInDate, e.checkInTime)}</td></tr>
+          <tr><td>Check-out</td><td className="rt num">{fmtStamp(e.checkOutDate, e.checkOutTime)}</td></tr>
           <tr><td>Mode</td><td className="rt">{e.mode}</td></tr>
           <tr><td>Narration</td><td className="rt">{e.narration || '—'}</td></tr>
           <tr><td>Posted from</td><td className="rt">{sourceLabel(e.source)}</td></tr>
@@ -164,7 +182,9 @@ export function EditEntrySheet({ id }) {
     mode: original?.mode || 'Cash',
     dc: original?.dc || 'credit',
     amount: String(original?.amount ?? 0),
-    narration: original?.narration || ''
+    narration: original?.narration || '',
+    checkInDate: original?.checkInDate || '', checkInTime: original?.checkInTime || '',
+    checkOutDate: original?.checkOutDate || '', checkOutTime: original?.checkOutTime || ''
   }));
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   if (!original) return null;
@@ -205,11 +225,12 @@ export function EditEntrySheet({ id }) {
         <Field label="Phone" type="tel" value={form.phone} onChange={set('phone')} />
         <Field label="Vehicle" value={form.vehicle} onChange={set('vehicle')} />
       </Row2>
+      {form.type !== 'Withdraw' && <EntryStamps form={form} set={set} />}
 
       <Row2>
         <Field label="Amount" type="number" value={form.amount} onChange={set('amount')} />
         <Field as="select" label="Mode" value={form.mode} onChange={set('mode')}>
-          {PAYMENT_MODES.map((m) => <option key={m}>{m}</option>)}
+          {[...new Set([...PAYMENT_MODES, original.mode])].map((m) => <option key={m}>{m}</option>)}
         </Field>
       </Row2>
 

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import DateBar from '../components/DateBar';
 import ImagePicker from '../components/ImagePicker';
-import { addDays, fmtDate } from '../lib/format';
+import { addDays, fmtDate, now } from '../lib/format';
 import { ROOM_TYPES, rateFor } from '../lib/rooms';
 import Field, { Row2 } from '../components/Field';
 import { Kpi, KpiGrid } from '../components/Kpi';
@@ -9,11 +9,13 @@ import ListRow from '../components/ListRow';
 import Pill from '../components/Pill';
 import Sheet from '../components/Sheet';
 import Stepper from '../components/Stepper';
+import StampFields from '../components/StampFields';
 import { money } from '../lib/format';
 import { availableRooms } from '../lib/availability';
 import { bookingState, bookingToday } from '../lib/bookings';
 import { GST, roomGstRate } from '../lib/billing';
-import { printFoodInvoice, printRoomInvoice, printSalarySlip, printSlip } from '../lib/print';
+import { printFoodInvoice, printKot, printRoomInvoice, printSalarySlip } from '../lib/print';
+import { KOT_SECTIONS } from '../lib/kot';
 import { lowStock, PAYMENT_MODES } from '../lib/selectors';
 import { STOCK_CATEGORIES, unitOptions } from '../lib/stock';
 import { useHotel } from '../store/HotelContext';
@@ -40,19 +42,36 @@ export function KotSheet() {
 
   const total = items.reduce((s, i) => s + i.p * i.q, 0);
 
-  const send = () => {
+  /** Prints only. Nothing is sent to the server. */
+  const printOnly = () => {
     if (!room || !items.length) return;
-    printSlip({ title: 'ROOM SERVICE SLIP', who: `Room ${room}`, items, note: `Waiter: ${waiter}` });
-    actions.sendKot(room, items, waiter);
+    printKot({ stream: 'Room service', who: `Room ${room}`, items, menu: db.menu, waiter, time: now() });
+  };
+
+  /** Saves and charges the room. Nothing is printed. */
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    if (!room || !items.length || saving) return;
+    setSaving(true);
+    await actions.sendKot(room, items, waiter);
+    setSaving(false);
   };
 
   return (
     <Sheet
       title="Room service slip"
       footer={
-        <button className="btn p" onClick={send}>
-          Print slip &amp; charge to room {total ? `· ${money(total)}` : ''}
-        </button>
+        <>
+          <Row2>
+            <button type="button" className="btn" disabled={!room || !items.length} onClick={printOnly}>Print KOT</button>
+            <button type="button" className="btn p" disabled={saving || !room || !items.length} onClick={save}>
+              {saving ? 'Saving…' : `Save & charge room${total ? ` · ${money(total)}` : ''}`}
+            </button>
+          </Row2>
+          <p style={{ fontSize: 11.5, color: 'var(--muted)', margin: '8px 0 0' }}>
+            Print KOT does not save or charge. Save records the order on the room without printing.
+          </p>
+        </>
       }
     >
       <Row2>
@@ -91,28 +110,52 @@ export function KotSheet() {
 
 /* ------------------------------------------------------------ online order */
 
-export function OnlineOrderSheet() {
-  const { actions } = useHotel();
-  const [form, setForm] = useState({ plat: 'Zomato', oid: '', items: '', amount: '' });
+function OnlineOrderForm({ title, initial, submitLabel, onSubmit, hint }) {
+  const [form, setForm] = useState(initial);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   return (
     <Sheet
-      title="Add online order"
-      footer={<button className="btn p" onClick={() => actions.addOnlineOrder(form)}>Add order</button>}
+      title={title}
+      footer={<button className="btn p" onClick={() => onSubmit({ ...form, itemsChanged: form.items !== initial.items })}>{submitLabel}</button>}
     >
       <Row2>
         <Field as="select" label="Platform" value={form.plat} onChange={set('plat')}>
-          {['Zomato', 'Swiggy', 'Magicpin', 'Direct call'].map((p) => <option key={p}>{p}</option>)}
+          {[...new Set(['Zomato', 'Swiggy', 'Magicpin', 'Direct call', form.plat])].map((p) => <option key={p}>{p}</option>)}
         </Field>
         <Field label="Order id" placeholder="ZOM-00000" value={form.oid} onChange={set('oid')} />
       </Row2>
       <Field label="Items" placeholder="2× Veg Thali, 4 Roti" value={form.items} onChange={set('items')} />
       <Field label="Order value (₹)" type="number" placeholder="Bill amount" value={form.amount} onChange={set('amount')} />
-      <p style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-        The order value is posted to the day book under bank receipts once the order is added.
-      </p>
+      <p style={{ fontSize: 11.5, color: 'var(--muted)' }}>{hint}</p>
     </Sheet>
+  );
+}
+
+export function OnlineOrderSheet() {
+  const { actions } = useHotel();
+  return (
+    <OnlineOrderForm
+      title="Add online order" submitLabel="Add order" onSubmit={actions.addOnlineOrder}
+      initial={{ plat: 'Zomato', oid: '', items: '', amount: '' }}
+      hint="The order value is posted to the day book under bank receipts once the order is added."
+    />
+  );
+}
+
+export function EditOnlineOrderSheet({ id }) {
+  const { db, actions } = useHotel();
+  const o = db.online.find((x) => x.id === id);
+  if (!o) return null;
+  // A single one-quantity line is shown as its plain name, so saving it does not add a "1×" prefix.
+  const items = o.lines.length === 1 && o.lines[0].q === 1 ? o.lines[0].n : o.items;
+  return (
+    <OnlineOrderForm
+      title={`Edit online order — ${o.oid}`} submitLabel="Save changes"
+      onSubmit={(form) => actions.updateOnlineOrder(id, form)}
+      initial={{ plat: o.plat, oid: o.oid, items, amount: String(o.amount) }}
+      hint="If you change the order value, the day book line for this order is corrected to match."
+    />
   );
 }
 
@@ -684,13 +727,13 @@ export function EditStockSheet({ id }) {
   );
 }
 
-export function AddMenuItemSheet() {
-  const { db, actions } = useHotel();
-  const cats = [...new Set(db.menu.map((m) => m.c))];
-  const [form, setForm] = useState({ name: '', description: '', category: cats[0] || 'Main', veg: 'veg', price: '', image: null });
+function MenuItemForm({ title, initial, submitLabel, onSubmit, photoUrl }) {
+  const { db } = useHotel();
+  const cats = [...new Set([...KOT_SECTIONS, ...db.menu.map((m) => m.c)])];
+  const [form, setForm] = useState(initial);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   return (
-    <Sheet title="Add food item" footer={<button className="btn p" onClick={() => actions.addMenuItem(form)}>Add to menu</button>}>
+    <Sheet title={title} footer={<button className="btn p" onClick={() => onSubmit(form)}>{submitLabel}</button>}>
       <Field label="Name" placeholder="Paneer butter masala" value={form.name} onChange={set('name')} />
       <Field as="textarea" rows={2} label="Description" placeholder="Short line shown to guests" value={form.description} onChange={set('description')} />
       <Row2>
@@ -700,10 +743,35 @@ export function AddMenuItemSheet() {
           <option value="non">Non-veg</option>
         </Field>
       </Row2>
-      <Field label="Category" list="menu-cats" placeholder="Main, Starter, Drinks…" value={form.category} onChange={set('category')} />
+      <Field label="Category" list="menu-cats" placeholder="Main Course, Breads, Salad, Papad…" value={form.category} onChange={set('category')} />
       <datalist id="menu-cats">{cats.map((c) => <option key={c} value={c} />)}</datalist>
-      <ImagePicker label="Photo" multiple={false} files={form.image ? [form.image] : []} onChange={(f) => setForm((x) => ({ ...x, image: f[0] || null }))} />
+      <ImagePicker label={photoUrl ? 'Photo (pick a new one to replace it)' : 'Photo'} multiple={false}
+        existing={photoUrl && !form.image ? [{ id: 'current', url: photoUrl }] : []}
+        files={form.image ? [form.image] : []} onChange={(f) => setForm((x) => ({ ...x, image: f[0] || null }))} />
     </Sheet>
+  );
+}
+
+export function AddMenuItemSheet() {
+  const { db, actions } = useHotel();
+  return (
+    <MenuItemForm
+      title="Add food item" submitLabel="Add to menu" onSubmit={actions.addMenuItem}
+      initial={{ name: '', description: '', category: db.menu[0]?.c || 'Main Course', veg: 'veg', price: '', image: null }}
+    />
+  );
+}
+
+export function EditMenuItemSheet({ id }) {
+  const { db, actions } = useHotel();
+  const m = db.menu.find((x) => x.id === id);
+  if (!m) return null;
+  return (
+    <MenuItemForm
+      title={`Edit — ${m.n}`} submitLabel="Save changes" photoUrl={m.img}
+      onSubmit={(form) => actions.updateMenuItem(id, form)}
+      initial={{ name: m.n, description: m.desc, category: m.c, veg: m.veg === false ? 'non' : 'veg', price: String(m.p), image: null }}
+    />
   );
 }
 
@@ -720,6 +788,7 @@ function roomDefaults(room, date) {
   const rate = room ? (room.guest ? room.stayRate : rateFor(room, guests)) : 0;
   return {
     room: room?.no || '', type: room?.type || '', guest: room?.guest || '', phone: room?.phone || '',
+    checkInTime: room?.checkInTime || '', checkOutTime: room?.checkOutTime || '',
     persons: String(guests), checkIn, checkOut, nights: String(room?.nights || nightsBetween(checkIn, checkOut)),
     rate: rate ? String(rate) : '', gstRate: String(roomGstRate(rate || 0))
   };
@@ -730,7 +799,7 @@ function HotelInvoiceForm({ tabs }) {
   const rooms = [...db.rooms].sort((a, b) => (b.status === 'occupied') - (a.status === 'occupied'));
   const first = rooms.find((r) => r.status === 'occupied') || rooms[0];
   const [form, setForm] = useState(() => ({
-    no: INVOICE_NO(db.invoices.length + 1), date: db.date, gstin: '', desc: 'Room tariff',
+    no: INVOICE_NO(db.invoices.length + 1), date: db.date, time: now(), gstin: '', desc: 'Room tariff',
     inclusive: GST.inclusive, ...roomDefaults(first, db.date)
   }));
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -764,8 +833,9 @@ function HotelInvoiceForm({ tabs }) {
     if (!form.guest.trim()) { toast('Enter the guest / party name'); return; }
     if (!form.room) { toast('Select the room'); return; }
     if (!amount) { toast('Enter the rate and nights'); return; }
+    if (!form.checkInTime || !form.checkOutTime) { toast('Enter the check-in and check-out time'); return; }
     printRoomInvoice({
-      no: form.no, date: form.date, guest: form.guest.trim(), party: form.guest.trim(), phone: form.phone, gstin: form.gstin.trim(),
+      no: form.no, date: form.date, time: form.time, checkInTime: form.checkInTime, checkOutTime: form.checkOutTime, guest: form.guest.trim(), party: form.guest.trim(), phone: form.phone, gstin: form.gstin.trim(),
       room: form.room, type: form.type, persons: form.persons, checkIn: form.checkIn, checkOut: form.checkOut,
       nights, desc: form.desc, rateNight, rate: gstRate, taxable, cgst, sgst, total: exact, roundOff, grand
     });
@@ -782,10 +852,8 @@ function HotelInvoiceForm({ tabs }) {
         day book, cash, sales, reports or any guest bill. It covers the room only, with no restaurant items.
       </div>
 
-      <Row2>
-        <Field label="Invoice no." value={form.no} onChange={set('no')} />
-        <Field label="Invoice date" type="date" value={form.date} onChange={set('date')} />
-      </Row2>
+      <Field label="Invoice no." value={form.no} onChange={set('no')} />
+      <StampFields label="Invoice" date={form.date} time={form.time} onDate={set('date')} onTime={set('time')} />
 
       <Field as="select" label="Room" value={form.room} onChange={pickRoom}>
         {rooms.map((r) => (
@@ -802,10 +870,8 @@ function HotelInvoiceForm({ tabs }) {
         <Field label="No. of persons" type="number" value={form.persons} onChange={set('persons')} />
         <Field label="Nights" type="number" value={form.nights} onChange={setNights} />
       </Row2>
-      <Row2>
-        <Field label="Check-in" type="date" value={form.checkIn} onChange={setCheckIn} />
-        <Field label="Check-out" type="date" value={form.checkOut} onChange={setCheckOut} />
-      </Row2>
+      <StampFields label="Check-in" date={form.checkIn} time={form.checkInTime} onDate={setCheckIn} onTime={set('checkInTime')} />
+      <StampFields label="Check-out" date={form.checkOut} time={form.checkOutTime} onDate={setCheckOut} onTime={set('checkOutTime')} />
 
       <Field label="Description" value={form.desc} onChange={set('desc')} />
       <Row2>
@@ -849,7 +915,8 @@ const NotRecorded = ({ children }) => (
 function FoodInvoiceForm({ tabs }) {
   const { db, toast } = useHotel();
   const [form, setForm] = useState({
-    no: INVOICE_NO(db.invoices.length + 1), date: db.date, party: '', phone: '', gstin: '', where: '',
+    no: INVOICE_NO(db.invoices.length + 1), date: db.date, time: now(), party: '', phone: '', gstin: '', where: '',
+    checkIn: '', checkInTime: '', checkOut: '', checkOutTime: '',
     gstRate: '5', inclusive: false, source: ''
   });
   const [lines, setLines] = useState([{ n: '', q: '1', p: '' }]);
@@ -869,12 +936,20 @@ function FoodInvoiceForm({ tabs }) {
       const k = kots.find((x) => x.id === id);
       if (!k) return;
       setLines(k.items.map((i) => ({ n: i.n, q: String(i.q), p: String(i.p) })));
-      setForm((f) => ({ ...f, source: v, where: k.room ? `Room ${k.room}` : k.table || '' }));
+      const stay = k.room ? db.rooms.find((r) => r.no === k.room && r.stayId && (!k.stayId || r.stayId === k.stayId)) : null;
+      setForm((f) => ({
+        ...f, source: v, where: k.room ? `Room ${k.room}` : k.table || '',
+        checkIn: stay?.checkIn || '', checkInTime: stay?.checkInTime || '',
+        checkOut: stay?.checkOut || '', checkOutTime: stay?.checkOutTime || ''
+      }));
     } else {
       const o = online.find((x) => x.id === id);
       if (!o) return;
       setLines([{ n: o.items || 'Online order', q: '1', p: String(o.amount) }]);
-      setForm((f) => ({ ...f, source: v, party: f.party || `${o.plat} order`, where: o.oid }));
+      setForm((f) => ({
+        ...f, source: v, party: f.party || `${o.plat} order`, where: o.oid,
+        checkIn: '', checkInTime: '', checkOut: '', checkOutTime: ''
+      }));
     }
   };
 
@@ -890,7 +965,8 @@ function FoodInvoiceForm({ tabs }) {
     if (!form.party.trim()) { toast('Enter the party name'); return; }
     if (!clean.length) { toast('Add at least one item with quantity and rate'); return; }
     printFoodInvoice({
-      no: form.no, date: form.date, party: form.party.trim(), phone: form.phone, gstin: form.gstin.trim(), where: form.where,
+      no: form.no, date: form.date, time: form.time,
+      checkIn: form.checkIn, checkInTime: form.checkInTime, checkOut: form.checkOut, checkOutTime: form.checkOutTime, party: form.party.trim(), phone: form.phone, gstin: form.gstin.trim(), where: form.where,
       lines: clean, rate: gstRate, taxable, cgst: taxTotal / 2, sgst: taxTotal / 2, roundOff: grand - exact, grand
     });
   };
@@ -900,10 +976,8 @@ function FoodInvoiceForm({ tabs }) {
       {tabs}
       <NotRecorded>This invoice is only printed. Its amount is not saved, and it is not added to the day book, cash, sales or reports.</NotRecorded>
 
-      <Row2>
-        <Field label="Invoice no." value={form.no} onChange={set('no')} />
-        <Field label="Invoice date" type="date" value={form.date} onChange={set('date')} />
-      </Row2>
+      <Field label="Invoice no." value={form.no} onChange={set('no')} />
+      <StampFields label="Invoice" date={form.date} time={form.time} onDate={set('date')} onTime={set('time')} />
       <Field as="select" label="Fill from an order (optional)" value={form.source} onChange={pickSource}>
         <option value="">Type the items myself</option>
         {kots.length > 0 && <optgroup label="Kitchen orders (KOT)">
@@ -919,6 +993,9 @@ function FoodInvoiceForm({ tabs }) {
         <Field label="Party GSTIN" placeholder="Optional" value={form.gstin} onChange={set('gstin')} />
       </Row2>
       <Field label="Table / room / order reference" placeholder="Table 4, Room 204, ZOM-1234" value={form.where} onChange={set('where')} />
+      <p style={{ fontSize: 12, color: 'var(--muted)', margin: '4px 0 6px' }}>Check-in and check-out (for in-house guests; leave blank otherwise)</p>
+      <StampFields label="Check-in" date={form.checkIn} time={form.checkInTime} onDate={set('checkIn')} onTime={set('checkInTime')} />
+      <StampFields label="Check-out" date={form.checkOut} time={form.checkOutTime} onDate={set('checkOut')} onTime={set('checkOutTime')} />
 
       <h3 style={{ margin: '8px 0 8px', fontSize: 14 }}>Items</h3>
       {lines.map((l, i) => (

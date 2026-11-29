@@ -28,3 +28,9 @@ export function monthCells(ym) {
   const lead = (new Date(`${ym}-01T00:00:00`).getDay() + 6) % 7;
   return [...Array(lead).fill(null), ...Array.from({ length: daysInMonth(ym) }, (_, i) => `${ym}-${pad(i + 1)}`)];
 }
+
+/** Pay earned from attendance: monthly salary spread over the days of the month. */
+export function salaryAccrual({ salary, days, present, leave = 0, paidLeave = false }) {
+  const pay = (n) => Math.round(((Number(salary) || 0) * n) / days);
+  return { perDay: (Number(salary) || 0) / days, presentPay: pay(present), earned: pay(present + (paidLeave ? leave : 0)) };
+}

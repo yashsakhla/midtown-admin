@@ -2,12 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import Field, { Row2 } from '../components/Field';
 import Pill from '../components/Pill';
 import Sheet from '../components/Sheet';
+import StampFields from '../components/StampFields';
 import { api } from '../api/client';
 import { buildBill, manualBill, SECTION_TITLES } from '../lib/billing';
-import { fmtDate, money } from '../lib/format';
+import { fmtDate, money, now } from '../lib/format';
 import { printBill } from '../lib/print';
 import { REQUEST_STATUS } from '../lib/requests';
-import { PAYMENT_MODES } from '../lib/selectors';
+import { ACCOUNT_TRANSFER, CHECKOUT_MODES, TRANSFER_CONTACT } from '../lib/selectors';
 import { useHotel } from '../store/HotelContext';
 
 const ADJ_LABEL = { DISCOUNT_PERCENT: 'Discount (%)', DISCOUNT_FLAT: 'Discount (₹)', HALF_DAY: 'Half day', COMPLIMENTARY: 'Complimentary' };
@@ -30,6 +31,17 @@ export function CheckOutSheet({ no }) {
   const [manualOn, setManualOn] = useState(false);
   const [manual, setManual] = useState(() => (bill ? Object.fromEntries(bill.sections.map((s) => [s.key, String(Math.round(s.amount))])) : {}));
   const [manualRate, setManualRate] = useState(() => (bill ? Object.fromEntries(bill.sections.map((s) => [s.key, String(s.rate)])) : {}));
+
+  /* ---- actual check-in / check-out stamps, editable before printing and settling ---- */
+  const [stamps, setStamps] = useState(() => ({
+    checkInDate: room?.checkIn || '', checkInTime: room?.checkInTime || '',
+    checkOutDate: new Date().toLocaleDateString('en-CA'), checkOutTime: now()   // local calendar date
+  }));
+  const setStamp = (k) => (e) => setStamps((s) => ({ ...s, [k]: e.target.value }));
+  const stampError = !stamps.checkInDate || !stamps.checkInTime || !stamps.checkOutDate || !stamps.checkOutTime
+    ? 'Enter the check-in and check-out date and time.'
+    : `${stamps.checkOutDate}T${stamps.checkOutTime}` < `${stamps.checkInDate}T${stamps.checkInTime}`
+      ? 'Check-out cannot be before check-in.' : '';
 
   /* ---- discount / half day / complimentary ---- */
   const adjAmount = (a) => {
@@ -80,7 +92,8 @@ export function CheckOutSheet({ no }) {
     setPayTouched(true);
     setPayments((ps) => {
       const used = ps.map((p) => p.mode);
-      const mode = PAYMENT_MODES.find((m) => !used.includes(m)) || 'Cash';
+      // Account transfer is never picked automatically; staff must choose it.
+      const mode = CHECKOUT_MODES.find((m) => m !== ACCOUNT_TRANSFER && !used.includes(m)) || 'Cash';
       return [...ps, { mode, amount: String(Math.max(0, net - collected)) }];
     });
   };
@@ -88,7 +101,9 @@ export function CheckOutSheet({ no }) {
 
   /* ---- printing ---- */
   const meta = {
-    guest: room.guest || '', room: `${room.no} · ${room.type}`, checkIn: room.checkIn, checkOut: room.checkOut || db.date,
+    guest: room.guest || '', room: `${room.no} · ${room.type}`,
+    checkIn: stamps.checkInDate, checkInTime: stamps.checkInTime,
+    checkOut: stamps.checkOutDate, checkOutTime: stamps.checkOutTime,
     no: room.stayId ? `MTH-${String(room.stayId).slice(-6).toUpperCase()}` : '',
     payments: payments.filter((p) => Number(p.amount) > 0)
   };
@@ -123,8 +138,8 @@ export function CheckOutSheet({ no }) {
     <Sheet
       title={`Check out — Room ${no}`}
       footer={
-        <button className="btn p" disabled={lateNights > 0} onClick={() => actions.checkOut(no, {
-          payments, narration, net,
+        <button className="btn p" disabled={lateNights > 0 || !!stampError} onClick={() => actions.checkOut(no, {
+          payments, narration, net, stamps,
           adjustments: adjustments.map((a) => ({ kind: a.kind, value: Number(a.value) || 0, section: a.section, reason: a.reason, amount: Math.round(adjAmount(a) * 100) / 100 })).filter((a) => a.amount > 0)
         })}>
           {lateNights > 0 ? `Add ${lateNights} extra night${lateNights > 1 ? 's' : ''} to settle` : 'Settle & check out'}
@@ -154,6 +169,10 @@ export function CheckOutSheet({ no }) {
           </div>
         </div>
       )}
+
+      <StampFields label="Check-in" date={stamps.checkInDate} time={stamps.checkInTime} onDate={setStamp('checkInDate')} onTime={setStamp('checkInTime')} />
+      <StampFields label="Check-out" date={stamps.checkOutDate} time={stamps.checkOutTime} onDate={setStamp('checkOutDate')} onTime={setStamp('checkOutTime')} />
+      {stampError && <p style={{ fontSize: 12, color: 'var(--red)', margin: '0 0 10px' }}>{stampError}</p>}
 
       {/* ------------------------------------------------ generated bill */}
       <h3 style={{ margin: '4px 0 8px', fontSize: 14 }}>Generated bill</h3>
@@ -326,7 +345,7 @@ export function CheckOutSheet({ no }) {
       {payments.map((p, i) => (
         <Row2 key={i}>
           <Field as="select" label={i === 0 ? 'Payment mode' : `Payment mode ${i + 1}`} value={p.mode} onChange={setRow(i, 'mode')}>
-            {PAYMENT_MODES.map((m) => <option key={m}>{m}</option>)}
+            {CHECKOUT_MODES.map((m) => <option key={m}>{m}</option>)}
           </Field>
           <div style={{ display: 'flex', gap: 6, alignItems: 'flex-end' }}>
             <div style={{ flex: 1 }}><Field label="Amount" type="number" value={p.amount} onChange={setRow(i, 'amount')} /></div>
@@ -336,7 +355,12 @@ export function CheckOutSheet({ no }) {
           </div>
         </Row2>
       ))}
-      {payments.length < PAYMENT_MODES.length && (
+      {payments.some((p) => p.mode === ACCOUNT_TRANSFER) && (
+        <div role="alert" style={{ borderLeft: '4px solid var(--orange)', background: 'var(--ow)', color: '#A55A00', borderRadius: 11, padding: '10px 12px', fontSize: 13.5, margin: '0 0 10px' }}>
+          <b>Account transfer:</b> call {TRANSFER_CONTACT.name} on <a href={`tel:${TRANSFER_CONTACT.phone}`}><b>{TRANSFER_CONTACT.phone}</b></a> to discuss it.
+        </div>
+      )}
+      {payments.length < CHECKOUT_MODES.length && (
         <button type="button" className="btn sm" onClick={addRow}>+ Add another payment mode</button>
       )}
 

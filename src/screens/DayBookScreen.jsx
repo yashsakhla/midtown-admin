@@ -8,7 +8,7 @@ import { fmtClock, fmtDate, money } from '../lib/format';
 import { printReport } from '../lib/print';
 import { buildReport } from '../lib/reports';
 import {
-  byMode, cashInHand, closingBalance, PAYMENT_MODES, totalPayout, totalReceipt, totalWithdraw, isWithdraw
+  byMode, cashInHand, closingBalance, CHECKOUT_MODES, totalPayout, totalReceipt, totalWithdraw, isWithdraw
 } from '../lib/selectors';
 import { useHotel } from '../store/HotelContext';
 
@@ -109,7 +109,7 @@ export default function DayBookScreen() {
   const { db, openSheet } = useHotel();
   const [modeFilter, setModeFilter] = useState(null);
 
-  const maxMode = Math.max(...PAYMENT_MODES.map((m) => byMode(db, m)), 1);
+  const maxMode = Math.max(...CHECKOUT_MODES.map((m) => byMode(db, m)), 1);
   const openDay = db.day?.status === 'OPEN';
   const viewingOpen = openDay && db.day.businessDate === db.date;
   const short = db.cash.shortage > 0 ? db.cash.shortage : 0;
@@ -176,7 +176,7 @@ export default function DayBookScreen() {
 
         <div className="bk-side">
           <Card title="Collection by mode" body>
-            {PAYMENT_MODES.map((m) => {
+            {CHECKOUT_MODES.map((m) => {
               const v = byMode(db, m);
               return (
                 <div

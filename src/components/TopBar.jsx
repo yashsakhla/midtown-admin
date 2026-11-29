@@ -25,7 +25,7 @@ export default function TopBar({ onMenu = () => {} }) {
       </button>
       <div className="dot" aria-hidden="true">&#10052;</div>
       <div className="hd-m" style={{ flex: 1 }}>
-        <h1>The Midtown Hotel</h1>
+        <h1>Hotel Midtown</h1>
         <p>{subtitle(tab)}</p>
       </div>
       <div className="hd-d">

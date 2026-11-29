@@ -74,7 +74,7 @@ export function CustomersSheet() {
 /* -------------------------------------------------------- customer profile */
 
 export function CustomerSheet({ id }) {
-  const { db, actions } = useHotel();
+  const { db, actions, toast } = useHotel();
   const listed = db.customers.find((c) => c.id === id);
   const [full, setFull] = useState(null);
   const [doc, setDoc] = useState(emptyDoc());
@@ -82,6 +82,7 @@ export function CustomerSheet({ id }) {
   const [busy, setBusy] = useState(false);
   const [credit, setCredit] = useState(null);          // 'CHARGE' | 'PAYMENT' while the form is open
   const [cf, setCf] = useState({ amount: '', mode: 'Cash', narration: '' });
+  const [noDue, setNoDue] = useState(false);
 
   const refresh = () => actions.loadCustomer(id).then((c) => c && setFull(c));
   useEffect(() => { refresh(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -96,7 +97,16 @@ export function CustomerSheet({ id }) {
     if (ok) { setDoc(emptyDoc()); setAdding(false); refresh(); }
   };
 
+  const giveCredit = () => { setNoDue(false); setCredit(credit === 'CHARGE' ? null : 'CHARGE'); };
+  const receive = () => {
+    if (!(c.credit > 0)) { setNoDue(true); setCredit(null); toast('No Credit Due currently'); return; }
+    setNoDue(false);
+    setCredit(credit === 'PAYMENT' ? null : 'PAYMENT');
+    setCf((f) => ({ ...f, amount: String(c.credit) }));
+  };
+
   const saveCredit = async () => {
+    if (credit === 'PAYMENT' && Number(cf.amount) > c.credit) { toast(`Only ${money(c.credit)} is due. Receive payment only on the due credit.`); return; }
     setBusy(true);
     const ok = await actions.customerCredit(id, credit, cf);
     setBusy(false);
@@ -127,9 +137,14 @@ export function CustomerSheet({ id }) {
         <div className="num" style={{ fontSize: 20, color: c.credit > 0 ? 'var(--red)' : 'var(--ink)' }}>{money(c.credit)}</div>
       </div>
       <div className="chips" style={{ flexWrap: 'wrap' }}>
-        <button type="button" className={credit === 'CHARGE' ? 'on' : ''} onClick={() => setCredit(credit === 'CHARGE' ? null : 'CHARGE')}>Give on credit</button>
-        <button type="button" className={credit === 'PAYMENT' ? 'on' : ''} disabled={!(c.credit > 0)} onClick={() => { setCredit(credit === 'PAYMENT' ? null : 'PAYMENT'); setCf((f) => ({ ...f, amount: String(c.credit) })); }}>Receive payment</button>
+        <button type="button" className={credit === 'CHARGE' ? 'on' : ''} onClick={giveCredit}>Give on credit</button>
+        <button type="button" className={credit === 'PAYMENT' ? 'on' : ''} onClick={receive}>Receive payment</button>
       </div>
+      {noDue && !(c.credit > 0) && (
+        <div role="alert" style={{ background: 'var(--ow)', color: '#A55A00', borderRadius: 11, padding: '10px 12px', fontSize: 13, margin: '0 0 8px' }}>
+          <b>No Credit Due currently.</b> Receive payment only on the Due Credit.
+        </div>
+      )}
       {credit && (
         <div style={{ margin: '8px 0' }}>
           <Row2>

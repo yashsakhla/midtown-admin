@@ -6,7 +6,7 @@ import {
 import { EditGuestSheet, GuestsSheet } from './GuestSheets';
 import {
   AddBookingSheet, BookingsSheet, BookingViewSheet, EditBookingSheet, ExpensesSheet,
-  AddMenuItemSheet, AddStockSheet, EditStockSheet, GstInvoiceSheet, InventorySheet, KotSheet, OnlineOrderSheet
+  AddMenuItemSheet, AddStockSheet, EditMenuItemSheet, EditOnlineOrderSheet, EditStockSheet, GstInvoiceSheet, InventorySheet, KotSheet, OnlineOrderSheet
 } from './OpsSheets';
 import { AddStaffSheet, EditStaffSheet, StaffSheet } from './StaffSheets';
 import RequestSheet from './RequestSheet';
@@ -15,7 +15,9 @@ import { LaundryOrderSheet, LaundrySheet } from './LaundrySheets';
 import { ExportSheet } from './ReportSheet';
 import { CheckOutSheet } from './CheckOutSheet';
 import { CustomerSheet, CustomersSheet } from './CustomerSheets';
-import { AddGuestSheet, AddRoomSheet, CheckInSheet, EditRoomSheet, MaintenanceSheet, RoomSheet, ShiftRoomSheet } from './RoomSheets';
+import {
+  AddGuestSheet, AddRoomSheet, CheckInSheet, EditRoomSheet, MaintenanceSheet, RemoveGuestSheet, RoomSheet, ShiftRoomSheet
+} from './RoomSheets';
 
 const SHEETS = {
   room: RoomSheet,
@@ -24,6 +26,7 @@ const SHEETS = {
   checkOut: CheckOutSheet,
   shiftRoom: ShiftRoomSheet,
   addGuest: AddGuestSheet,
+  removeGuest: RemoveGuestSheet,
   editRoom: EditRoomSheet,
   maintenance: MaintenanceSheet,
   customers: CustomersSheet,
@@ -37,6 +40,7 @@ const SHEETS = {
   workingDate: WorkingDateSheet,
   kot: KotSheet,
   onlineOrder: OnlineOrderSheet,
+  editOnlineOrder: EditOnlineOrderSheet,
   bill: BillSheet,
   laundry: LaundrySheet,
   laundryOrder: LaundryOrderSheet,
@@ -50,6 +54,7 @@ const SHEETS = {
   addStaff: AddStaffSheet,
   editStaff: EditStaffSheet,
   addMenuItem: AddMenuItemSheet,
+  editMenuItem: EditMenuItemSheet,
   staff: StaffSheet,
   expenses: ExpensesSheet,
   invoice: GstInvoiceSheet,

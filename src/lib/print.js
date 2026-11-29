@@ -2,11 +2,13 @@
  * Printing and export. Everything is written into the hidden .slipwrap
  * element, which is the only thing visible to the printer (see index.css).
  *
- * A4 documents (bills, invoices, salary slips, reports) use the Hotel Mid Town
+ * A4 documents (bills, invoices, salary slips, reports) use the Hotel Midtown
  * letterhead: header with logo, GSTIN strip, body, footer. 80 mm slips keep the
  * narrow receipt layout.
  */
 import logoUrl from '../assets/logo.png';
+import { fmtClock, fmtStamp } from './format';
+import { groupItems } from './kot';
 
 const SLIP_ID = 'slip';
 
@@ -50,8 +52,13 @@ const esc = (v) =>
 
 const f = (v) => Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+const RESTAURANT_NAME = 'Jayka The Restaurant';
+
+/** Date and time stamped on every printout. */
+const printedAt = () => new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+
 const HOTEL = {
-  name: 'HOTEL MID TOWN',
+  name: 'HOTEL MIDTOWN',
   address: 'Near Laxmi Narayan Mandir, Behind Gandhi Ganj, Raigarh – 496001, Chhattisgarh, India',
   gstin: '22ADYPA3908L3ZB',
   phone: '+91 81033 13888 | +91 78984 61388',
@@ -124,10 +131,10 @@ const LH_CSS = `
 const letterhead = (inner) => `<div class="lh-sheet">
   <div class="lh-accent"></div>
   <header class="lh-header">
-    <img class="lh-logo" alt="Hotel Mid Town logo" src="${logoUrl}" />
+    <img class="lh-logo" alt="Hotel Midtown logo" src="${logoUrl}" />
     <div class="lh-identity">
       <div class="lh-eyebrow">A Comfort Stay</div>
-      <div class="lh-name">Hotel Mid Town</div>
+      <div class="lh-name">Hotel Midtown</div>
       <div class="lh-sub">Raigarh · Chhattisgarh</div>
     </div>
   </header>
@@ -140,7 +147,7 @@ const letterhead = (inner) => `<div class="lh-sheet">
   <footer class="lh-footer">
     <div class="lh-footer-line"></div>
     <div class="lh-footer-inner">
-      <div><b>HOTEL MID TOWN</b><br>A Comfort Stay</div>
+      <div><b>HOTEL MIDTOWN</b><br>A Comfort Stay</div>
       <div style="text-align:right">Behind Gandhi Ganj, Raigarh – 496001<br>GSTIN: ${HOTEL.gstin}</div>
     </div>
     <div class="lh-footer-bottom"></div>
@@ -151,7 +158,7 @@ const letterhead = (inner) => `<div class="lh-sheet">
 const printA4 = (...sheets) => printHTML(`<style>${LH_CSS}</style>${sheets.join('')}`, { a4: true });
 
 const signature = (left = 'Customer signature', right = 'Authorised signatory') =>
-  `<div class="lh-sign"><div><span>${left}</span></div><div><b>For Hotel Mid Town</b><span>${right}</span></div></div>`;
+  `<div class="lh-sign"><div><span>${left}</span></div><div><b>For Hotel Midtown</b><span>${right}</span></div></div>`;
 
 const totalsBox = (rows, grandLabel, grand) => `<div class="lh-totals">
   ${rows.map(([k, v]) => `<div><span>${k}</span><span>${v}</span></div>`).join('')}
@@ -159,43 +166,73 @@ const totalsBox = (rows, grandLabel, grand) => `<div class="lh-totals">
 
 /* ================================================================ 80 mm slips */
 
-/** 80 mm thermal slip — restaurant bill or kitchen order slip. */
-export function printSlip({ title, who, items, withTax = false, note = '' }) {
-  const sub = items.reduce((s, c) => s + c.p * c.q, 0);
-  const gst = withTax ? Math.round(sub * 0.05) : 0;
+const slipLine = (c) => `<tr><td style="padding:2px 4px 2px 0">${esc(c.n)}</td><td style="text-align:right">${esc(c.q)}</td>
+    <td style="text-align:right">${esc(c.p)}</td><td style="text-align:right">${esc(c.p * c.q)}</td></tr>`;
+
+const sectionRow = (g) => `<tr><td colspan="4" style="padding:7px 0 2px;border-bottom:1px dashed #000">
+  <b>${esc(g.name.toUpperCase())}</b> (Qty ${esc(g.qty)})</td></tr>`;
+
+/** Item table; with `groups`, the lines are listed under a heading for each section. */
+const slipRows = (items, groups) => `<table style="width:100%;border-collapse:collapse">
+  <tr><th style="text-align:left">Item</th><th style="text-align:right">Qty</th><th style="text-align:right">Rate</th><th style="text-align:right">Amt</th></tr>
+  ${groups ? groups.map((g) => sectionRow(g) + g.items.map(slipLine).join('')).join('') : items.map(slipLine).join('')}
+</table>`;
+
+const qtyOf = (items) => items.reduce((s, c) => s + c.q, 0);
+const sumOf = (items) => items.reduce((s, c) => s + c.p * c.q, 0);
+const totalRow = (v) => `<table style="width:100%"><tr><td><b>TOTAL</b></td><td style="text-align:right"><b>₹${esc(v)}</b></td></tr></table>`;
+
+/**
+ * 80 mm restaurant KOT. It never carries GST / CGST / SGST or a GSTIN.
+ * `stream` says where the order came from (restaurant, room service, online platform).
+ * `total` overrides the item sum for orders that only have an order value.
+ */
+export function printKot({ stream, who, ref, items, menu, bySection = true, total, waiter, time, mode, note = '' }) {
+  const row = (k, v) => (v ? `<div>${k}: <b>${esc(v)}</b></div>` : '');
   printHTML(`<div style="width:300px;padding:14px">
-    <div style="text-align:center"><b>${esc(HOTEL.name)}</b><br>${esc(title)}<br>GSTIN ${HOTEL.gstin}</div><hr>
-    ${esc(who)} · ${new Date().toLocaleString('en-IN')}<hr>
-    <table style="width:100%">${items
-      .map((c) => `<tr><td>${esc(c.q)}× ${esc(c.n)}</td><td style="text-align:right">${c.p * c.q}</td></tr>`)
-      .join('')}</table><hr>
-    <table style="width:100%">
-      <tr><td>Subtotal</td><td style="text-align:right">${sub}</td></tr>
-      ${withTax ? `<tr><td>CGST 2.5%</td><td style="text-align:right">${(gst / 2).toFixed(2)}</td></tr>
-      <tr><td>SGST 2.5%</td><td style="text-align:right">${(gst / 2).toFixed(2)}</td></tr>` : ''}
-      <tr><td><b>TOTAL</b></td><td style="text-align:right"><b>${sub + gst}</b></td></tr>
-    </table>
+    <div style="text-align:center"><b style="font-size:15px">${RESTAURANT_NAME.toUpperCase()}</b><br>KITCHEN ORDER TICKET (KOT)</div><hr>
+    ${row('Order from', stream)}${row('Table / room / party', who)}${row('KOT / order no', ref)}${row('Order time', time && fmtClock(time))}${row('Waiter', waiter)}${row('Payment', mode)}
+    <div>Printed: ${printedAt()}</div><hr>
+    ${slipRows(items, bySection ? groupItems(items, menu) : null)}<hr>
+    <div>Items: ${items.length} · Total qty: ${qtyOf(items)}</div>
+    ${totalRow(total ?? sumOf(items))}
     ${note ? `<hr>Note: ${esc(note)}` : ''}<hr>
     <div style="text-align:center">Thank you, visit again</div>
   </div>`);
 }
 
-/** 80 mm bill for a kitchen order or an online order, with CGST / SGST typed in as rupee amounts. */
-export function printTaxBill({ title, who, ref, lines, cgst = 0, sgst = 0 }) {
-  const sub = lines.reduce((s, l) => s + l.p * l.q, 0);
-  const total = sub + cgst + sgst;
+/** 80 mm KOT summary: totals by order source and status, item-wise quantities, then every order. */
+export function printKotSummary({ date, summary }) {
+  const pair = (k, v) => `<tr><td>${esc(k)}</td><td style="text-align:right">${esc(v)}</td></tr>`;
+  const block = (title, rows) => (rows.length ? `<hr><b>${title}</b><table style="width:100%">${rows.join('')}</table>` : '');
   printHTML(`<div style="width:300px;padding:14px">
-    <div style="text-align:center"><b>${esc(HOTEL.name)}</b><br>${esc(HOTEL.address)}<br>GSTIN ${HOTEL.gstin}<br><b>${esc(title)}</b></div><hr>
-    ${esc(who)}${ref ? ` · ${esc(ref)}` : ''}<br>${new Date().toLocaleString('en-IN')}<hr>
-    <table style="width:100%">${lines
-      .map((l) => `<tr><td>${esc(l.q)}× ${esc(l.n)}</td><td style="text-align:right">${(l.p * l.q).toFixed(2)}</td></tr>`)
-      .join('')}</table><hr>
-    <table style="width:100%">
-      <tr><td>Taxable amount</td><td style="text-align:right">${sub.toFixed(2)}</td></tr>
-      <tr><td>CGST</td><td style="text-align:right">${cgst.toFixed(2)}</td></tr>
-      <tr><td>SGST</td><td style="text-align:right">${sgst.toFixed(2)}</td></tr>
-      <tr><td><b>TOTAL</b></td><td style="text-align:right"><b>${total.toFixed(2)}</b></td></tr>
-    </table><hr>
+    <div style="text-align:center"><b style="font-size:15px">${RESTAURANT_NAME.toUpperCase()}</b><br>KOT SUMMARY</div><hr>
+    Business date: ${esc(fmtStamp(date))}<br>Printed: ${printedAt()}
+    ${block('Overview', [
+      pair('Orders', summary.count), pair('Cancelled (not counted)', summary.cancelled),
+      pair('Total item qty', summary.qty), pair('Order value', `₹${summary.value}`)
+    ])}
+    ${block('By order source', summary.streams.map((s) => pair(`${s.name} (${s.count})`, `₹${s.value}`)))}
+    ${block('By status', summary.statuses.map((s) => pair(s.name, s.count)))}
+    ${block('Item-wise (qty × item)', summary.itemGroups.flatMap((g) => [
+      `<tr><td colspan="2" style="padding-top:6px"><b>${esc(g.name.toUpperCase())}</b> (Qty ${esc(g.qty)})</td></tr>`,
+      ...g.items.map((i) => pair(`${i.q} × ${i.n}`, `₹${i.amount}`))
+    ]))}
+    ${summary.orders.length ? `<hr><b>Order details</b>${summary.orders.map((o) => `<div style="margin-top:6px">
+      <b>${esc(o.who)}${o.ref ? ` · ${esc(o.ref)}` : ''}</b> — ${esc(o.status)}<br>
+      ${esc([o.stream, o.time && fmtClock(o.time), o.waiter].filter(Boolean).join(' · '))}<br>
+      ${o.groups.map((g) => `<u>${esc(g.name)}</u><br>${g.items.map((i) => esc(`${i.q} × ${i.n}`)).join('<br>')}`).join('<br>')}<br>Amount: ₹${esc(o.amount)}</div>`).join('')}` : ''}
+  </div>`);
+}
+
+/** 80 mm slip for non-restaurant jobs (laundry). */
+export function printSlip({ title, who, items, note = '' }) {
+  printHTML(`<div style="width:300px;padding:14px">
+    <div style="text-align:center"><b>${esc(HOTEL.name)}</b><br>${esc(title)}</div><hr>
+    ${esc(who)}<br>${printedAt()}<hr>
+    ${slipRows(items)}<hr>
+    ${totalRow(sumOf(items))}
+    ${note ? `<hr>Note: ${esc(note)}` : ''}<hr>
     <div style="text-align:center">Thank you, visit again</div>
   </div>`);
 }
@@ -209,13 +246,13 @@ export function printRoomInvoice(d) {
     <h1 class="lh-title">Tax Invoice — Room</h1>
     <div class="lh-meta">
       <div class="lh-box"><span class="lh-k">Billed to</span><b>${esc(d.guest || d.party)}</b>${d.phone ? `<br>Phone: ${esc(d.phone)}` : ''}<br>GSTIN: ${esc(d.gstin || 'Unregistered')}</div>
-      <div class="lh-box r"><span class="lh-k">Invoice details</span>Invoice no: <b>${esc(d.no)}</b><br>Date: ${esc(d.date)}</div>
+      <div class="lh-box r"><span class="lh-k">Invoice details</span>Invoice no: <b>${esc(d.no)}</b><br>Date &amp; time: ${esc(fmtStamp(d.date, d.time))}<br>Printed: ${printedAt()}</div>
     </div>
     <div class="lh-grid">
       <div><span class="lh-k">Room</span><b>${esc(d.room)}</b>${d.type ? esc(d.type) : ''}</div>
       <div><span class="lh-k">No. of persons</span><b>${esc(d.persons)}</b></div>
-      <div><span class="lh-k">Check-in</span><b>${esc(d.checkIn)}</b></div>
-      <div><span class="lh-k">Check-out</span><b>${esc(d.checkOut)}</b></div>
+      <div><span class="lh-k">Check-in</span><b>${esc(fmtStamp(d.checkIn, d.checkInTime))}</b></div>
+      <div><span class="lh-k">Check-out</span><b>${esc(fmtStamp(d.checkOut, d.checkOutTime))}</b></div>
     </div>
     <table class="lh-t">
       <thead><tr><th>Description</th><th class="c">HSN/SAC</th><th class="r">Nights</th><th class="r">Rate / night</th>
@@ -238,8 +275,12 @@ export function printFoodInvoice(d) {
     <h1 class="lh-title">Tax Invoice — Food</h1>
     <div class="lh-meta">
       <div class="lh-box"><span class="lh-k">Billed to</span><b>${esc(d.party)}</b>${d.phone ? `<br>Phone: ${esc(d.phone)}` : ''}${d.where ? `<br>${esc(d.where)}` : ''}<br>GSTIN: ${esc(d.gstin || 'Unregistered')}</div>
-      <div class="lh-box r"><span class="lh-k">Invoice details</span>Invoice no: <b>${esc(d.no)}</b><br>Date: ${esc(d.date)}</div>
+      <div class="lh-box r"><span class="lh-k">Invoice details</span>Invoice no: <b>${esc(d.no)}</b><br>Date &amp; time: ${esc(fmtStamp(d.date, d.time))}<br>Printed: ${printedAt()}</div>
     </div>
+    ${d.checkIn || d.checkOut ? `<div class="lh-meta">
+      <div class="lh-box"><span class="lh-k">Check-in date &amp; time</span><b>${esc(fmtStamp(d.checkIn, d.checkInTime))}</b></div>
+      <div class="lh-box r"><span class="lh-k">Check-out date &amp; time</span><b>${esc(fmtStamp(d.checkOut, d.checkOutTime))}</b></div>
+    </div>` : ''}
     <table class="lh-t">
       <thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead>
       <tbody>${d.lines.map((l) => `<tr><td>${esc(l.n)}</td><td class="r">${esc(l.q)}</td><td class="r">${f(l.p)}</td><td class="r">${f(l.q * l.p)}</td></tr>`).join('')}</tbody>
@@ -258,7 +299,7 @@ export function printSalarySlip(d) {
     <h1 class="lh-title">Salary Slip — ${esc(d.month)}</h1>
     <div class="lh-meta">
       <div class="lh-box"><span class="lh-k">Employee</span><b>${esc(d.name)}</b><br>Role: ${esc(d.role)}</div>
-      <div class="lh-box r"><span class="lh-k">Slip details</span>Slip no: <b>${esc(d.no)}</b><br>Date: ${esc(d.date)}<br>Days present: ${esc(d.present)} of ${esc(d.days)}</div>
+      <div class="lh-box r"><span class="lh-k">Slip details</span>Slip no: <b>${esc(d.no)}</b><br>Date: ${esc(d.date)}<br>Printed: ${printedAt()}<br>Days present: ${esc(d.present)} of ${esc(d.days)}</div>
     </div>
     <table class="lh-t">
       <thead><tr><th>Description</th><th class="r">Amount (₹)</th></tr></thead>
@@ -295,7 +336,7 @@ export function printReport({ title, date, head, rows, summary }) {
 export function downloadExcel({ title, date, head, rows }) {
   const html = `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body>
     <table border="1">
-      <tr><td colspan="${head.length}"><b>Hotel Mid Town — ${esc(title)} — ${esc(date)}</b></td></tr>
+      <tr><td colspan="${head.length}"><b>Hotel Midtown — ${esc(title)} — ${esc(date)}</b></td></tr>
       <tr>${head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr>
       ${rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}
     </table></body></html>`;
@@ -313,7 +354,7 @@ export function downloadExcel({ title, date, head, rows }) {
 
 /* ------------------------------------------------------------ guest bill */
 
-function billDocument({ title, sections, guest, room, checkIn, checkOut, no, payments, note }) {
+function billDocument({ title, sections, guest, room, checkIn, checkInTime, checkOut, checkOutTime, no, payments, note }) {
   const live = sections.filter((s) => s.lines.length);
   const rows = live.map((s) => `
     <tr class="sec"><td colspan="4">${esc(s.title)} <span>· GST ${s.rate}%</span></td></tr>
@@ -331,7 +372,11 @@ function billDocument({ title, sections, guest, room, checkIn, checkOut, no, pay
     <h1 class="lh-title">${esc(title)}</h1>
     <div class="lh-meta">
       <div class="lh-box"><span class="lh-k">Guest</span><b>${esc(guest)}</b><br>Room: ${esc(room)}</div>
-      <div class="lh-box r"><span class="lh-k">Bill details</span>${no ? `Bill no: <b>${esc(no)}</b><br>` : ''}Stay: ${esc(checkIn)} to ${esc(checkOut)}<br>Printed: ${new Date().toLocaleString('en-IN')}</div>
+      <div class="lh-box r"><span class="lh-k">Bill details</span>${no ? `Bill no: <b>${esc(no)}</b><br>` : ''}Printed: ${printedAt()}</div>
+    </div>
+    <div class="lh-meta">
+      <div class="lh-box"><span class="lh-k">Check-in date &amp; time</span><b>${esc(fmtStamp(checkIn, checkInTime))}</b></div>
+      <div class="lh-box r"><span class="lh-k">Check-out date &amp; time</span><b>${esc(fmtStamp(checkOut, checkOutTime))}</b></div>
     </div>
     <table class="lh-t">
       <thead><tr><th>Description</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead>

@@ -14,6 +14,12 @@ export const categoryOf = (type) =>
   Object.keys(ROOM_CATEGORIES).find((c) => ROOM_CATEGORIES[c].includes(type))
   ?? (/^non\s*-?\s*ac/i.test(type || '') ? 'Non AC' : 'AC');
 
+/** The server sends AC / NON_AC; the screens use the ROOM_CATEGORIES keys 'AC' and 'Non AC'. */
+export function normalizeCategory(category, type) {
+  const key = String(category || '').toUpperCase().replace(/[^A-Z]/g, '');
+  return key === 'AC' ? 'AC' : key === 'NONAC' ? 'Non AC' : categoryOf(type);
+}
+
 export const GUEST_OPTIONS = [
   { value: '1', label: 'Single (1 guest)' },
   { value: '2', label: 'Double (2 guests)' },

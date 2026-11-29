@@ -24,8 +24,8 @@ export const NAV = [
 ];
 
 export const PAGE = {
-  home: ['Dashboard', "Here's what's happening at The Midtown today."],
-  rooms: ['Room status', 'Tap a room to change its status or open the folio'],
+  home: ['Dashboard', "Here's what's happening at Hotel Midtown today."],
+  rooms: ['Room status', 'Tap a room to see its details or change its status'],
   book: ['Day book & cash', 'Every entry of the day, with opening balance and receipts by mode'],
   laundry: ['Laundry', 'Room requests, washing status and delivery'],
   food: ['Restaurant & orders', 'Table billing, room orders and kitchen slips'],

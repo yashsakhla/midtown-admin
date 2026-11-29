@@ -16,7 +16,7 @@ export default function TabBar({ open = false, onClose = () => {} }) {
       <div className="brand">
         <button type="button" className="nav-close" aria-label="Close menu" onClick={onClose}>&#10005;</button>
         <div className="dot" aria-hidden="true">&#10052;</div>
-        <h1>The Midtown Hotel</h1>
+        <h1>Hotel Midtown</h1>
         <p>Front desk &amp; back office</p>
       </div>
 
