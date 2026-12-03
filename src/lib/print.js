@@ -125,10 +125,10 @@ const LH_CSS = `
 .lh-sign div{text-align:center;min-width:52mm}
 .lh-sign div span{display:block;border-top:1px solid #142d4e;padding-top:1.5mm;margin-top:11mm}
 .lh-sign b{color:#142d4e}
-.lh-terms{margin-top:6mm;font-size:9px;color:#8b96a3;line-height:1.5}
 `;
 
-const letterhead = (inner) => `<div class="lh-sheet">
+/** Invoices and guest bills are printed with `footer: false`. */
+const letterhead = (inner, { footer = true } = {}) => `<div class="lh-sheet">
   <div class="lh-accent"></div>
   <header class="lh-header">
     <img class="lh-logo" alt="Hotel Midtown logo" src="${logoUrl}" />
@@ -144,14 +144,14 @@ const letterhead = (inner) => `<div class="lh-sheet">
     <div class="lh-contact"><strong>${HOTEL.phone.replace('|', '&nbsp;&nbsp;|&nbsp;&nbsp;')}</strong><br>${HOTEL.email}</div>
   </section>
   <div class="lh-body">${inner}</div>
-  <footer class="lh-footer">
+  ${footer ? `<footer class="lh-footer">
     <div class="lh-footer-line"></div>
     <div class="lh-footer-inner">
       <div><b>HOTEL MIDTOWN</b><br>A Comfort Stay</div>
       <div style="text-align:right">Behind Gandhi Ganj, Raigarh – 496001<br>GSTIN: ${HOTEL.gstin}</div>
     </div>
     <div class="lh-footer-bottom"></div>
-  </footer>
+  </footer>` : ''}
 </div>`;
 
 /** Prints one or more letterhead pages. */
@@ -246,7 +246,7 @@ export function printRoomInvoice(d) {
     <h1 class="lh-title">Tax Invoice — Room</h1>
     <div class="lh-meta">
       <div class="lh-box"><span class="lh-k">Billed to</span><b>${esc(d.guest || d.party)}</b>${d.phone ? `<br>Phone: ${esc(d.phone)}` : ''}<br>GSTIN: ${esc(d.gstin || 'Unregistered')}</div>
-      <div class="lh-box r"><span class="lh-k">Invoice details</span>Invoice no: <b>${esc(d.no)}</b><br>Date &amp; time: ${esc(fmtStamp(d.date, d.time))}<br>Printed: ${printedAt()}</div>
+      <div class="lh-box r"><span class="lh-k">Invoice details</span>Invoice no: <b>${esc(d.no)}</b><br>Date &amp; time: ${esc(fmtStamp(d.date, d.time))}</div>
     </div>
     <div class="lh-grid">
       <div><span class="lh-k">Room</span><b>${esc(d.room)}</b>${d.type ? esc(d.type) : ''}</div>
@@ -264,8 +264,7 @@ export function printRoomInvoice(d) {
       ['Taxable value', f(d.taxable)], [`CGST (${half}%)`, f(d.cgst)], [`SGST (${half}%)`, f(d.sgst)],
       ...(d.roundOff ? [['Round off', f(d.roundOff)]] : [])
     ], 'Total payable', d.grand)}
-    ${signature()}
-    <p class="lh-terms">Check-out time is as per hotel policy. Goods and services once supplied are not returnable. Subject to Raigarh jurisdiction.</p>`));
+    ${signature()}`), { footer: false });
 }
 
 /** A4 GST invoice for food (restaurant, room service or online order). */
@@ -275,7 +274,7 @@ export function printFoodInvoice(d) {
     <h1 class="lh-title">Tax Invoice — Food</h1>
     <div class="lh-meta">
       <div class="lh-box"><span class="lh-k">Billed to</span><b>${esc(d.party)}</b>${d.phone ? `<br>Phone: ${esc(d.phone)}` : ''}${d.where ? `<br>${esc(d.where)}` : ''}<br>GSTIN: ${esc(d.gstin || 'Unregistered')}</div>
-      <div class="lh-box r"><span class="lh-k">Invoice details</span>Invoice no: <b>${esc(d.no)}</b><br>Date &amp; time: ${esc(fmtStamp(d.date, d.time))}<br>Printed: ${printedAt()}</div>
+      <div class="lh-box r"><span class="lh-k">Invoice details</span>Invoice no: <b>${esc(d.no)}</b><br>Date &amp; time: ${esc(fmtStamp(d.date, d.time))}</div>
     </div>
     ${d.checkIn || d.checkOut ? `<div class="lh-meta">
       <div class="lh-box"><span class="lh-k">Check-in date &amp; time</span><b>${esc(fmtStamp(d.checkIn, d.checkInTime))}</b></div>
@@ -289,7 +288,7 @@ export function printFoodInvoice(d) {
       ['Taxable value', f(d.taxable)], [`CGST (${half}%)`, f(d.cgst)], [`SGST (${half}%)`, f(d.sgst)],
       ...(d.roundOff ? [['Round off', f(d.roundOff)]] : [])
     ], 'Total payable', d.grand)}
-    ${signature()}`));
+    ${signature()}`), { footer: false });
 }
 
 /** A4 salary slip. Salary carries no GST. */
@@ -354,10 +353,10 @@ export function downloadExcel({ title, date, head, rows }) {
 
 /* ------------------------------------------------------------ guest bill */
 
-function billDocument({ title, sections, guest, room, checkIn, checkInTime, checkOut, checkOutTime, no, payments, note }) {
+function billDocument({ title, sections, guest, address, gstin, room, checkIn, checkInTime, checkOut, checkOutTime, no, payments, note }) {
   const live = sections.filter((s) => s.lines.length);
   const rows = live.map((s) => `
-    <tr class="sec"><td colspan="4">${esc(s.title)} <span>· GST ${s.rate}%</span></td></tr>
+    <tr class="sec"><td colspan="4">${esc(s.title)} ${s.rate > 0 ? `<span>· GST ${s.rate}%</span>` : ''}</td></tr>
     ${s.lines.map((l) => `<tr><td>${esc(l.d)}</td><td class="r">${esc(l.q)}</td><td class="r">${f(l.rate)}</td><td class="r">${f(l.amount)}</td></tr>`).join('')}`).join('');
 
   const tax = live.map((s) => `<tr><td>${esc(s.title)}</td><td class="r">${s.rate}%</td><td class="r">${f(s.taxable)}</td>
@@ -371,8 +370,8 @@ function billDocument({ title, sections, guest, room, checkIn, checkInTime, chec
   return letterhead(`
     <h1 class="lh-title">${esc(title)}</h1>
     <div class="lh-meta">
-      <div class="lh-box"><span class="lh-k">Guest</span><b>${esc(guest)}</b><br>Room: ${esc(room)}</div>
-      <div class="lh-box r"><span class="lh-k">Bill details</span>${no ? `Bill no: <b>${esc(no)}</b><br>` : ''}Printed: ${printedAt()}</div>
+      <div class="lh-box"><span class="lh-k">Guest</span><b>${esc(guest)}</b><br>Room: ${esc(room)}${address ? `<br>Address: ${esc(address)}` : ''}${gstin ? `<br>GSTIN: ${esc(gstin)}` : ''}</div>
+      ${no ? `<div class="lh-box r"><span class="lh-k">Bill details</span>Bill no: <b>${esc(no)}</b></div>` : ''}
     </div>
     <div class="lh-meta">
       <div class="lh-box"><span class="lh-k">Check-in date &amp; time</span><b>${esc(fmtStamp(checkIn, checkInTime))}</b></div>
@@ -382,16 +381,16 @@ function billDocument({ title, sections, guest, room, checkIn, checkInTime, chec
       <thead><tr><th>Description</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
-    <table class="lh-t lh-small">
+    ${cgst + sgst > 0 ? `<table class="lh-t lh-small">
       <thead><tr><th>Tax summary</th><th class="r">GST</th><th class="r">Taxable</th><th class="r">CGST</th><th class="r">SGST</th><th class="r">Total</th></tr></thead>
       <tbody>${tax}</tbody>
       <tfoot><tr><td>Total</td><td></td><td class="r">${f(taxable)}</td><td class="r">${f(cgst)}</td><td class="r">${f(sgst)}</td><td class="r">${f(total)}</td></tr></tfoot>
-    </table>
+    </table>` : ''}
     ${totalsBox([], 'Amount payable', total)}
     ${payments?.length ? `<p class="lh-note">Paid by: ${payments.map((p) => `${esc(p.mode)} ₹${f(p.amount)}`).join(' · ')}</p>` : ''}
     ${note ? `<p class="lh-note">${esc(note)}</p>` : ''}
     ${signature('Guest signature')}
-    <p class="lh-terms">Thank you for staying with us. Goods and services once supplied are not returnable. Subject to Raigarh jurisdiction.</p>`);
+    <p class="lh-note">Thank you for staying with us.</p>`, { footer: false });
 }
 
 /**
@@ -407,7 +406,8 @@ export function printBill({ bill, which = 'combined', ...meta }) {
   if (which === 'separate') {
     sheets = live.map((s) => doc([s], `${s.title} bill`));
   } else if (which === 'combined') {
-    sheets = [doc(live, meta.title || 'Tax invoice — combined bill')];
+    const taxed = live.some((s) => s.rate > 0);
+    sheets = [doc(live, meta.title || (taxed ? 'Tax invoice — combined bill' : 'Combined bill'))];
   } else {
     const s = bill.sections.find((x) => x.key === which);
     if (!s?.lines.length) return false;

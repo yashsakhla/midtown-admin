@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import Card from '../components/Card';
-import DocumentFields, { emptyDoc } from '../components/DocumentFields';
+import DocumentFields from '../components/DocumentFields';
 import Field, { Row2 } from '../components/Field';
 import ListRow from '../components/ListRow';
 import Pill from '../components/Pill';
 import Sheet from '../components/Sheet';
-import { maskDoc } from '../lib/customers';
+import { emptyDocs, maskDoc, savedDocNames } from '../lib/customers';
 import { fmtDate, money } from '../lib/format';
 import { PAYMENT_MODES } from '../lib/selectors';
 import { useHotel } from '../store/HotelContext';
@@ -77,7 +77,7 @@ export function CustomerSheet({ id }) {
   const { db, actions, toast } = useHotel();
   const listed = db.customers.find((c) => c.id === id);
   const [full, setFull] = useState(null);
-  const [doc, setDoc] = useState(emptyDoc());
+  const [docs, setDocs] = useState(emptyDocs);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [credit, setCredit] = useState(null);          // 'CHARGE' | 'PAYMENT' while the form is open
@@ -92,9 +92,9 @@ export function CustomerSheet({ id }) {
 
   const save = async () => {
     setBusy(true);
-    const ok = await actions.uploadCustomerDoc(id, doc);
+    const ok = await actions.uploadCustomerDocs(id, docs, savedDocNames(c));
     setBusy(false);
-    if (ok) { setDoc(emptyDoc()); setAdding(false); refresh(); }
+    if (ok) { setDocs(emptyDocs()); setAdding(false); refresh(); }
   };
 
   const giveCredit = () => { setNoDue(false); setCredit(credit === 'CHARGE' ? null : 'CHARGE'); };
@@ -124,6 +124,8 @@ export function CustomerSheet({ id }) {
         <tbody>
           <tr><td>Phone</td><td className="rt num">{c.phone ? <a href={`tel:${c.phone}`}>{c.phone}</a> : '—'}</td></tr>
           {c.email && <tr><td>Email</td><td className="rt">{c.email}</td></tr>}
+          {c.address && <tr><td>Address</td><td className="rt" style={{ whiteSpace: 'normal' }}>{c.address}</td></tr>}
+          {c.gstin && <tr><td>GSTIN</td><td className="rt num">{c.gstin}</td></tr>}
           <tr><td>Visits</td><td className="rt num">{c.visits}</td></tr>
           <tr><td>Total spent</td><td className="rt num">{money(c.spend)}</td></tr>
           <tr><td>First visit</td><td className="rt num">{fmtDate(c.firstVisit)}</td></tr>
@@ -180,11 +182,11 @@ export function CustomerSheet({ id }) {
 
       {adding ? (
         <>
-          <DocumentFields value={doc} onChange={setDoc} />
-          <button className="btn p" disabled={busy || !doc.file} onClick={save}>{busy ? 'Saving…' : 'Save document'}</button>
+          <DocumentFields value={docs} onChange={setDocs} />
+          <button className="btn p" disabled={busy || !docs.some((d) => d.file)} onClick={save}>{busy ? 'Saving…' : 'Save documents'}</button>
         </>
       ) : (
-        <button className="btn sm" onClick={() => setAdding(true)}>{c.hasDoc ? 'Add / replace document' : 'Add document'}</button>
+        <button className="btn sm" onClick={() => setAdding(true)}>{c.hasDoc ? 'Add / replace documents' : 'Add documents'}</button>
       )}
 
       <h3 style={{ margin: '18px 0 8px', fontSize: 14 }}>Stay history</h3>

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { api, getSession, isAdminSession, login, logout, setAuthLostHandler, uploadImage } from '../api/client';
+import { api, getSession, isAdminSession, login, logout, setAuthLostHandler } from '../api/client';
 import {
   buildCash, buildRegister, mapAdvances, mapDay, mapStaySummary, dcOut, dec, emptyDb, list, mapBooking, mapCustomer, mapEntry, mapExpense, mapInvoice, mapMenu,
   mapKot, mapLaundry, mapOnline, mapRequest, mapRoom, mapRoomTypes, mapStaff, mapStock, modeOut, one, roomStatusOut
@@ -9,7 +9,7 @@ import { bookingRoomMatch } from '../lib/availability';
 import { bookingState, bookingToday } from '../lib/bookings';
 import { addDays, now, today } from '../lib/format';
 import { REQUEST_EXTRAS } from '../lib/requests';
-import { DOC_API_TYPE } from '../lib/customers';
+import { DOC_API_TYPE, DOC_NAMES, cleanGstin, docName, docsError, validGstin } from '../lib/customers';
 import { laundryTotals } from '../lib/laundry';
 import { rateFor } from '../lib/rooms';
 
@@ -220,12 +220,17 @@ export function HotelProvider({ children }) {
 
   /* ------------------------------------------------------------------ rooms */
 
-  /** Uploads photos to the media store and returns their URLs. */
-  const uploadUrls = (files = []) => Promise.all(files.map((f) => uploadImage(f)));
+  /** Sends one file to our API as multipart (field `file`); the server stores it. */
+  const sendFile = (path, file, fields = {}) => {
+    const body = new FormData();
+    Object.entries(fields).forEach(([k, v]) => { if (v) body.append(k, v); });
+    body.append('file', file);                       // after the text fields, so the server has them when the file arrives
+    return api.upload(path, body);
+  };
 
-  /** Uploads photos to the media store, then registers each URL on the record (JSON, no multipart). */
+  /** One request per photo. */
   const uploadAll = async (path, files = []) => {
-    for (const url of await uploadUrls(files)) await api.post(path, { url });
+    for (const f of files) await sendFile(path, f);
   };
 
   /** `extra` carries the maintenance reason / expected-back date. */
@@ -273,10 +278,9 @@ export function HotelProvider({ children }) {
     const double = Number(room.doubleRate) || 0;
     if (!single || !double) { toast('Set both the single and double price'); return false; }
     const type = dbRef.current.roomTypes.find((t) => t.name === room.type);
+    let warn = '';
     return run(async () => {
-      const images = await uploadUrls(room.images);
-      await api.post('/rooms', {
-      images,
+      const res = await api.post('/rooms', {
       number: String(room.no), floor: Number(room.floor) || 1,
       category: room.category === 'AC' ? 'AC' : 'NON_AC',
       roomType: room.type, roomTypeId: type?.id,
@@ -284,7 +288,15 @@ export function HotelProvider({ children }) {
       features: room.features || [], ...roomDetails(room),
       rate: dec(single)                       // legacy field: single-occupancy price
       });
-    }, `Room ${room.no} added`);
+      if (room.images?.length) {
+        // The room now exists, so a photo error must not make staff add it again.
+        try {
+          const id = one(res, 'room')?.id;
+          if (!id) throw new Error('room id missing');
+          await uploadAll(`/rooms/${id}/images`, room.images);
+        } catch (e) { warn = `Room ${room.no} added, but photo upload failed (${e.message}). Add it from Edit room.`; }
+      }
+    }, null).then((ok) => { if (ok) toast(warn || `Room ${room.no} added`); return ok; });
   }, [run, toast]);
 
   /* ------------------------------------------------------- check in / out */
@@ -295,16 +307,28 @@ export function HotelProvider({ children }) {
       payment: { kind, amount: dec(amount), mode: modeOut(mode), businessDate: businessDate(), time: now(), narration }
     });
 
-  /** Sends one identity document for a customer (multipart). */
-  const sendDocument = async (customerId, doc) => {
-    const fileUrl = await uploadImage(doc.file);   // upload first, so the file is stored even if the customer id is missing
-    if (!customerId) throw new Error('Customer id missing from the check-in response');
-    return api.post(`/customers/${customerId}/documents`, {
-      type: DOC_API_TYPE[doc.type] || 'OTHER',
-      number: doc.number ? doc.number.trim() : undefined,
-      fileUrl, fileName: doc.file.name
-    });
+  /** Saves the picked identity documents of a customer, one request each. */
+  const sendDocuments = async (customerId, docs) => {
+    if (!customerId) throw new Error('Customer id missing from the response');
+    for (const d of (docs || []).filter((x) => x.file)) {
+      await sendFile(`/customers/${customerId}/documents`, d.file, {
+        type: DOC_API_TYPE[DOC_NAMES[d.name]] || 'OTHER',
+        label: docName(d),
+        number: d.number?.trim()
+      });
+    }
   };
+
+  /** Customers matching a name or phone: the server's answer, else the loaded list. */
+  const searchCustomers = useCallback(async (q) => {
+    const t = String(q || '').trim().toLowerCase();
+    if (t.length < 2) return [];
+    const hit = (c) => c.name.toLowerCase().includes(t) || String(c.phone).includes(t);
+    let found = [];
+    try { found = list(await api.get('/customers', { q: t, limit: 20 })).map(mapCustomer).filter(hit); } catch { /* use the loaded list */ }
+    const byId = new Map([...dbRef.current.customers.filter(hit), ...found].map((c) => [c.id, c]));
+    return [...byId.values()].slice(0, 8);
+  }, []);
 
   /** Finds a customer by phone: the server first, then the loaded list. */
   const lookupCustomer = useCallback(async (phone) => {
@@ -322,11 +346,12 @@ export function HotelProvider({ children }) {
     try { return mapCustomer(one(await api.get(`/customers/${id}`), 'customer')); } catch { return null; }
   }, []);
 
-  const uploadCustomerDoc = useCallback(async (id, doc) => {
-    if (!doc?.file) { toast('Choose a file first'); return false; }
+  const uploadCustomerDocs = useCallback(async (id, docs, saved) => {
+    const error = docsError(docs, saved, true);
+    if (error) { toast(error); return false; }
     try {
-      await sendDocument(id, doc);
-      toast('Document saved');
+      await sendDocuments(id, docs);
+      toast('Documents saved');
       reload();
       return true;
     } catch (e) {
@@ -340,7 +365,11 @@ export function HotelProvider({ children }) {
     const room = roomOf(form.room);
     const name = (form.guest || '').trim();
     if (!room || !name) { toast('Room and guest name are needed'); return false; }
-    if (form.docRequired && !form.doc?.file) { toast('Upload the guest ID document'); return false; }
+    const docError = form.docs ? docsError(form.docs, form.savedDocs, form.docRequired) : '';
+    if (docError) { toast(docError); return false; }
+    const gstin = cleanGstin(form.gstin);
+    if (gstin && !validGstin(gstin)) { toast('Customer GSTIN is not valid. It has 15 characters.'); return false; }
+    const address = (form.address || '').trim();
     const nights = Number(form.nights) || 1;
     const amount = Number(form.amount) || 0;
     const clampGuests = (g) => Math.min(4, Math.max(1, Number(g) || 1));
@@ -363,6 +392,7 @@ export function HotelProvider({ children }) {
         const res = await api.post('/stays', {
           roomId: rm.id, guestName: name, phone: form.phone,
           customerId,
+          guestAddress: address || undefined, guestGstin: gstin || undefined,
           groupKey, groupSize: picked.length, isGroupPrimary: i === 0,
           vehicle: form.vehicle && form.vehicle !== '—' ? form.vehicle : undefined,
           checkInDate: form.date, checkInTime: form.checkInTime || now(),
@@ -375,8 +405,8 @@ export function HotelProvider({ children }) {
         if (i === 0 && amount > 0 && stay?.id) {
           await postPayment(stay.id, 'ADVANCE', amount, form.mode, form.narration || 'Advance at check-in');
         }
-        if (i === 0 && form.doc?.file) {
-          try { await sendDocument(customerId, form.doc); }
+        if (i === 0 && form.docs?.some((d) => d.file)) {
+          try { await sendDocuments(customerId, form.docs); }
           catch (e) { console.error('Document upload failed', e); warn = ` — document upload failed (${e.message}), add it from the customer profile`; }
         }
       }
@@ -390,6 +420,8 @@ export function HotelProvider({ children }) {
     const room = roomOf(no);
     if (!room?.stayId) return false;
     if (room.guests >= 4) { toast('A room holds at most 4 guests'); return false; }
+    const docError = docsError(form.docs);
+    if (docError) { toast(docError); return false; }
     const next = room.guests + 1;
     let warn = '';
     const ok = await run(async () => {
@@ -397,8 +429,8 @@ export function HotelProvider({ children }) {
         name: (form.name || '').trim() || undefined, phone: form.phone || undefined,
         guests: next, rate: dec(rateFor(room, next)), businessDate: businessDate(), time: now()
       });
-      if (form.doc?.file) {
-        try { await sendDocument(one(res, 'guest')?.customerId ?? one(res, 'customer')?.id, form.doc); }
+      if (form.docs?.some((d) => d.file)) {
+        try { await sendDocuments(one(res, 'guest')?.customerId ?? one(res, 'customer')?.id, form.docs); }
         catch { warn = ' — document upload failed'; }
       }
     }, null);
@@ -865,18 +897,26 @@ export function HotelProvider({ children }) {
   const addMenuItem = useCallback((form) => {
     const body = menuBody(form);
     if (!body) return false;
+    let warn = '';
     return run(async () => {
-      const photoUrl = form.image ? await uploadImage(form.image) : undefined;
-      await api.post('/menu', { ...body, available: true, photoUrl });
-    }, `${body.name} added to the menu`);
+      const res = await api.post('/menu', { ...body, available: true });
+      if (form.image) {
+        // The item now exists, so a photo error must not make staff add it again.
+        try {
+          const id = res?.menuItem?.id ?? one(res, 'item')?.id;
+          if (!id) throw new Error('item id missing');
+          await sendFile(`/menu/${id}/photo`, form.image);
+        } catch (e) { warn = `${body.name} added, but photo upload failed (${e.message}). Add it from Edit.`; }
+      }
+    }, null).then((ok) => { if (ok) toast(warn || `${body.name} added to the menu`); return ok; });
   }, [run, toast]);
 
   const updateMenuItem = useCallback((id, form) => {
     const body = menuBody(form);
     if (!body) return false;
     return run(async () => {
-      const photoUrl = form.image ? await uploadImage(form.image) : undefined;     // omitted keeps the current photo
-      await api.patch(`/menu/${id}`, { ...body, photoUrl });
+      await api.patch(`/menu/${id}`, body);                    // no photoUrl keeps the current photo
+      if (form.image) await sendFile(`/menu/${id}/photo`, form.image);
     }, `${body.name} updated`);
   }, [run, toast]);
 
@@ -954,7 +994,7 @@ export function HotelProvider({ children }) {
       setDate, viewDate, setOpening, startDay,
       addRoom, updateRoom, deleteRoom, setRoomStatus, markAllClean,
       checkIn, checkOut, shiftRoom, addGuest, removeGuest, updateOnlineOrder,
-      lookupCustomer, loadCustomer, uploadCustomerDoc,
+      lookupCustomer, searchCustomers, loadCustomer, uploadCustomerDocs,
       addEntry, updateEntry, deleteEntry, closeDay,
       settleBill, sendKot, updateKotStatus, addLaundryOrder, updateLaundryStatus, addOnlineOrder, updateOnlineStatus,
       addBooking, updateBooking, deleteBooking, adjustStock, setAttendance, addExpense, addExtraNights,
@@ -965,7 +1005,7 @@ export function HotelProvider({ children }) {
   }), [
     fullDb, tab, sheet, toastMsg, openSheet, closeSheet, toast, authed, loading, signIn, signOut, reload, isAdmin, attVersion,
     setDate, viewDate, setOpening, startDay, addRoom, updateRoom, deleteRoom, setRoomStatus, markAllClean, checkIn, checkOut, shiftRoom, addGuest, removeGuest, updateOnlineOrder,
-    lookupCustomer, loadCustomer, uploadCustomerDoc,
+    lookupCustomer, searchCustomers, loadCustomer, uploadCustomerDocs,
     addEntry, updateEntry, deleteEntry, closeDay, settleBill, sendKot, updateKotStatus, addLaundryOrder, updateLaundryStatus,
     addOnlineOrder, updateOnlineStatus, addBooking, updateBooking, deleteBooking, adjustStock, setAttendance, addExpense, addExtraNights,
     payExpenseDue, updateExpense, deleteExpense, customerCredit, addMenuItem, addStock, updateStock, deleteStock, addStaff, updateStaff, deleteStaff, fetchAttendance,

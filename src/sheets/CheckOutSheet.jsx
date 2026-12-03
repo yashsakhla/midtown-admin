@@ -101,7 +101,7 @@ export function CheckOutSheet({ no }) {
 
   /* ---- printing ---- */
   const meta = {
-    guest: room.guest || '', room: `${room.no} · ${room.type}`,
+    guest: room.guest || '', address: room.address, gstin: room.gstin, room: `${room.no} · ${room.type}`,
     checkIn: stamps.checkInDate, checkInTime: stamps.checkInTime,
     checkOut: stamps.checkOutDate, checkOutTime: stamps.checkOutTime,
     no: room.stayId ? `MTH-${String(room.stayId).slice(-6).toUpperCase()}` : '',
@@ -204,17 +204,17 @@ export function CheckOutSheet({ no }) {
               <td colSpan={2} style={{ padding: 0 }}>
                 <table>
                   <tbody>
-                    <tr><td><b style={{ color: 'var(--ink)' }}>{s.title}</b> <span style={{ color: 'var(--muted)' }}>· GST {s.rate}%</span></td><td className="rt num" style={{ color: 'var(--ink)' }}>{money(s.amount)}</td></tr>
+                    <tr><td><b style={{ color: 'var(--ink)' }}>{s.title}</b> {s.rate > 0 && <span style={{ color: 'var(--muted)' }}>· GST {s.rate}%</span>}</td><td className="rt num" style={{ color: 'var(--ink)' }}>{money(s.amount)}</td></tr>
                     {s.lines.map((l, i) => (
                       <tr key={i}><td style={{ fontSize: 12.5, paddingLeft: 14 }}>{l.d}{l.q > 1 ? ` · ${l.q} × ${money(l.rate)}` : ''}</td><td className="rt num" style={{ fontSize: 12.5 }}>{money(l.amount)}</td></tr>
                     ))}
-                    <tr><td style={{ fontSize: 12, color: 'var(--muted)', paddingLeft: 14 }}>CGST {s.rate / 2}% {money(s.cgst)} · SGST {s.rate / 2}% {money(s.sgst)}</td><td /></tr>
+                    {s.rate > 0 && <tr><td style={{ fontSize: 12, color: 'var(--muted)', paddingLeft: 14 }}>CGST {s.rate / 2}% {money(s.cgst)} · SGST {s.rate / 2}% {money(s.sgst)}</td><td /></tr>}
                   </tbody>
                 </table>
               </td>
             </tr>
           ))}
-          <tr><td><b>Bill total (incl. CGST + SGST)</b></td><td className="rt num" style={{ color: 'var(--ink)' }}>{money(bill.total)}</td></tr>
+          <tr><td><b>{bill.cgst + bill.sgst > 0 ? 'Bill total (incl. CGST + SGST)' : 'Bill total'}</b></td><td className="rt num" style={{ color: 'var(--ink)' }}>{money(bill.total)}</td></tr>
           <tr><td><b>Balance to collect (updated folio)</b></td><td className="rt num" style={{ color: 'var(--ink)' }}>{money(room.folio)}</td></tr>
         </tbody>
       </table>

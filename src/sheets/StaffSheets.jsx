@@ -19,7 +19,7 @@ const WEEKDAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
 function StaffHistory({ staff, today }) {
   const { actions, attVersion } = useHotel();
   const [ym, setYm] = useState(monthOf(today));
-  const [marks, setMarks] = useState({});                  // date -> P | A | L
+  const [marks, setMarks] = useState({});                  // date -> P | H | A | L
   const [state, setState] = useState('loading');           // loading | ok | error
 
   useEffect(() => {
@@ -38,8 +38,8 @@ function StaffHistory({ staff, today }) {
 
   const days = monthCells(ym).filter(Boolean);
   const count = (c) => days.filter((d) => marks[d] === c).length;
-  const marked = count('P') + count('A') + count('L');
-  const pct = marked ? Math.round((count('P') / marked) * 100) : 0;
+  const marked = count('P') + count('H') + count('A') + count('L');
+  const pct = marked ? Math.round(((count('P') + count('H') / 2) / marked) * 100) : 0;
   const pastDays = days.filter((d) => d <= today).length;
 
   return (
@@ -53,6 +53,7 @@ function StaffHistory({ staff, today }) {
 
       <div className="att-stats">
         <span className="p"><b>{count('P')}</b> Present</span>
+        <span className="h"><b>{count('H')}</b> Half day</span>
         <span className="a"><b>{count('A')}</b> Absent</span>
         <span className="l"><b>{count('L')}</b> Leave</span>
         <span className="n"><b>{Math.max(0, pastDays - marked)}</b> Not marked</span>
@@ -81,13 +82,13 @@ function StaffHistory({ staff, today }) {
         </div>
       )}
       <div className="att-legend">
-        <span><i className="m-P" />Present</span><span><i className="m-A" />Absent</span>
+        <span><i className="m-P" />Present</span><span><i className="m-H" />Half day</span><span><i className="m-A" />Absent</span>
         <span><i className="m-L" />Leave</span><span><i className="m-none" />Not marked</span>
       </div>
       </div>
       <SalaryPanel
         staff={staff} ym={ym} title={monthTitle(ym)} days={days.length} ready={state === 'ok'}
-        present={count('P')} leave={count('L')} absent={count('A')}
+        present={count('P')} half={count('H')} leave={count('L')} absent={count('A')}
         unmarked={days.filter((d) => d < today && !marks[d]).length}
       />
       </div>
@@ -174,7 +175,7 @@ export function StaffSheet() {
 
   const counts = useMemo(() => {
     const c = (code) => staff.filter((s) => db.att[s.id] === code).length;
-    return { P: c('P'), A: c('A'), L: c('L') };
+    return { P: c('P'), H: c('H'), A: c('A'), L: c('L') };
   }, [staff, db.att]);
   const term = q.trim().toLowerCase();
   const shown = staff.filter((s) => !term || `${s.name} ${s.role} ${s.phone}`.toLowerCase().includes(term));
@@ -190,9 +191,9 @@ export function StaffSheet() {
     <Sheet title="Staff & attendance" footer={<button className="btn p" onClick={() => openSheet('addStaff')}>+ Add staff</button>}>
       <KpiGrid>
         <Kpi icon="calendar" tone="blue" value={staff.length} label="Total staff" />
-        <Kpi icon="check" tone="green" value={counts.P} label="Present today" />
+        <Kpi icon="check" tone="green" value={counts.P} label="Present today" note={counts.H ? `+ ${counts.H} half day` : undefined} />
         <Kpi icon="up" tone="red" value={counts.A} label="Absent today" />
-        <Kpi icon="wallet" tone="orange" value={counts.L} label="On leave" note={`${staff.length - counts.P - counts.A - counts.L} not marked`} />
+        <Kpi icon="wallet" tone="orange" value={counts.L} label="On leave" note={`${staff.length - counts.P - counts.H - counts.A - counts.L} not marked`} />
       </KpiGrid>
 
       {/* ---- mark attendance: opens and closes ---- */}

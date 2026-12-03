@@ -82,11 +82,15 @@ export function mapRoom(r, typeById) {
     maintenance: { reason: r.maintenanceReason ?? r.maintenance?.reason ?? '', until: dateOnly(r.maintenanceUntil ?? r.maintenance?.until) },
     shifts: (stay?.shifts ?? []).map(mapShift),
     roomCharges: stay?.roomCharges ?? null,
+    // GST rates staff saved at checkout. None saved means no GST.
+    billTax: stay?.billTax?.rates ?? stay?.billTax ?? null,
     roomTypeId: r.roomTypeId ?? r.roomType?.id,
     status: roomStatusIn(r.status),
     stayId: stay?.id ?? null,
     guest: stay ? stay.guestName ?? stay.guest ?? '' : null,
     phone: stay?.phone ?? '',
+    address: stay?.guestAddress ?? stay?.address ?? '',
+    gstin: stay?.guestGstin ?? stay?.gstin ?? '',
     vehicle: stay?.vehicle || '—',
     checkIn: dateOnly(stay?.checkInDate ?? stay?.checkIn ?? stay?.checkedInAt),
     checkOut: dateOnly(stay?.checkOutDate ?? stay?.checkOut ?? stay?.expectedCheckOut),
@@ -215,7 +219,7 @@ export const mapDay = (d) => {
 /* ------------------------------------------------------------- customers */
 
 export const mapDoc = (d) => ({
-  id: d.id, type: title(d.type), number: d.number ?? d.documentNumber ?? '',
+  id: d.id, type: d.label || title(d.type), number: d.number ?? d.documentNumber ?? '',
   url: d.url ?? d.fileUrl ?? '', name: d.fileName ?? '', at: dateOnly(d.createdAt ?? d.uploadedAt)
 });
 
@@ -231,6 +235,7 @@ export const mapCustomer = (c) => {
   const documents = (c.documents ?? []).map(mapDoc);
   return {
     id: c.id, name: c.name ?? c.fullName ?? '', phone: c.phone ?? '', email: c.email ?? '',
+    address: c.address ?? '', gstin: c.gstin ?? c.gstNumber ?? '', vehicle: c.lastVehicle ?? c.vehicle ?? '',
     visits: n(c.visits ?? c.stayCount), spend: n(c.totalSpent ?? c.totalSpend),
     firstVisit: dateOnly(c.firstVisitAt ?? c.createdAt), lastVisit: dateOnly(c.lastVisitAt ?? c.lastStayDate),
     hasDoc: !!(c.hasDocument ?? documents.length), documents,

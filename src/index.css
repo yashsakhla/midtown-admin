@@ -507,26 +507,26 @@ table.rpt td{position:relative;z-index:0}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:11px;overflow:hidden}
 .seg button{border:0;background:#fff;padding:8px 13px;font-size:12.5px;font-weight:600;color:var(--muted);cursor:pointer;border-right:1px solid var(--line)}
 .seg button:last-child{border-right:0}
-.seg button.on.m-P{background:#2E9E63;color:#fff}.seg button.on.m-A{background:#E05A4E;color:#fff}.seg button.on.m-L{background:#E0A230;color:#fff}
+.seg button.on.m-P{background:#2E9E63;color:#fff}.seg button.on.m-H{background:#3B7DD8;color:#fff}.seg button.on.m-A{background:#E05A4E;color:#fff}.seg button.on.m-L{background:#E0A230;color:#fff}
 tr.hist-row td{background:#FBFCFE;padding:0;white-space:normal}
 .att-hist{padding:14px 16px}
 .att-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}.att-head b{min-width:140px;text-align:center;color:var(--ink)}
 .att-stats{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
 .att-stats span{font-size:12px;padding:5px 11px;border-radius:99px;background:#F1F3F6;color:var(--muted)}
 .att-stats span b{color:inherit;font-size:14px;margin-right:3px}
-.att-stats .p{background:#E3F4EA;color:#12784E}.att-stats .a{background:#FDE7E4;color:#C0392F}.att-stats .l{background:#FDF0D8;color:#A55A00}.att-stats .pct{background:#E8F0FF;color:#1D5FC4}
+.att-stats .p{background:#E3F4EA;color:#12784E}.att-stats .h{background:#E8F0FF;color:#1D5FC4}.att-stats .a{background:#FDE7E4;color:#C0392F}.att-stats .l{background:#FDF0D8;color:#A55A00}.att-stats .pct{background:#E8F0FF;color:#1D5FC4}
 .att-cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;max-width:460px}
 .att-cal.loading{opacity:.5}
 .att-cal .dow{font-style:normal;font-size:11px;font-weight:700;color:var(--muted);text-align:center;padding:2px 0}
 .att-cal .day{border-radius:9px;background:#F1F3F6;min-height:42px;padding:4px 6px;display:flex;flex-direction:column;justify-content:space-between;color:var(--muted)}
 .att-cal .day span{font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
 .att-cal .day em{font-style:normal;font-size:11px;font-weight:800;text-align:right}
-.att-cal .day.m-P{background:#CDEBD9;color:#0F6A44}.att-cal .day.m-A{background:#F8CFC9;color:#B2362B}.att-cal .day.m-L{background:#FBE3B4;color:#8F5A06}
+.att-cal .day.m-P{background:#CDEBD9;color:#0F6A44}.att-cal .day.m-H{background:#D3E2FB;color:#1D4F9E}.att-cal .day.m-A{background:#F8CFC9;color:#B2362B}.att-cal .day.m-L{background:#FBE3B4;color:#8F5A06}
 .att-cal .day.future{opacity:.45}
 .att-cal .day.now{outline:2px solid var(--blue);outline-offset:1px}
 .att-legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:10px;font-size:11.5px;color:var(--muted)}
 .att-legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px;background:#F1F3F6}
-.att-legend i.m-P{background:#7FCBA2}.att-legend i.m-A{background:#EE9C93}.att-legend i.m-L{background:#F1C877}
+.att-legend i.m-P{background:#7FCBA2}.att-legend i.m-H{background:#8FB4EE}.att-legend i.m-A{background:#EE9C93}.att-legend i.m-L{background:#F1C877}
 
 /* Attendance history: calendar on the left, salary on the right (stacked when narrow) */
 .att-body{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}

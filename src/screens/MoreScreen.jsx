@@ -10,13 +10,14 @@ export default function MoreScreen() {
   const { db, setTab } = useHotel();
 
   const present = db.staff.filter((s) => db.att[s.id] === 'P').length;
+  const half = db.staff.filter((s) => db.att[s.id] === 'H').length;
   const absent = db.staff.filter((s) => db.att[s.id] === 'A').length;
   const expenseTotal = db.expenses.reduce((s, e) => s + e.amount, 0);
 
   const menu = [
     ['Bookings (OTA)', `${db.bookings.length} today`, 'bookings'],
     ['Inventory', `${lowStock(db).length} below minimum`, 'inventory'],
-    ['Staff attendance', `${present} present · ${absent} absent`, 'staff'],
+    ['Staff attendance', `${present} present · ${half ? `${half} half day · ` : ''}${absent} absent`, 'staff'],
     ['Expenses', `${money(expenseTotal)} today`, 'expenses'],
     ['GST invoice', 'Create a tax invoice', 'invoice'],
     ['Guest management', 'In-house stays, dates & folio', 'guests'],

@@ -1,15 +1,14 @@
 /**
  * Guest bill: stay, food and other charges, each with CGST + SGST.
- * Rates below are display defaults; confirm them with your accountant.
+ * The guest bill applies GST only where staff enter a rate in the checkout "GST rates" section.
+ * The slabs below only pre-fill the standalone GST invoice form.
  * If the server sends its own tax figures, prefer those.
  */
 
 export const GST = {
   /** true: tariffs and prices already include GST, so tax is shown as a breakup and the totals do not change. */
   inclusive: true,
-  roomSlabs: [{ upTo: 7500, rate: 5 }, { upTo: Infinity, rate: 18 }],   // by nightly room price
-  food: 5,
-  other: 18
+  roomSlabs: [{ upTo: 7500, rate: 5 }, { upTo: Infinity, rate: 18 }]   // by nightly room price
 };
 
 export const roomGstRate = (nightly) => GST.roomSlabs.find((s) => nightly <= s.upTo).rate;
@@ -33,7 +32,7 @@ const section = (key, rate, lines) => {
 
 /** Builds the three bill sections from a room's stay, its kitchen orders and priced guest requests. */
 export function buildBill(room, db, rates = {}) {
-  const rateOf = (key, dflt) => (rates[key] === undefined || rates[key] === '' ? dflt : Number(rates[key]) || 0);
+  const rateOf = (key) => Number(rates[key]) || 0;   // nothing entered means no GST
   const nights = room.nights || 1;
   const stayLines = room.roomCharges?.length
     ? room.roomCharges.map((c) => ({ d: c.label, q: 1, rate: c.amount, amount: c.amount }))
@@ -55,9 +54,9 @@ export function buildBill(room, db, rates = {}) {
     .map((r) => ({ d: r.label, q: 1, rate: r.price, amount: r.price }));
 
   const sections = [
-    section('stay', rateOf('stay', roomGstRate(room.stayRate)), stayLines),
-    section('food', rateOf('food', GST.food), foodLines),
-    section('other', rateOf('other', GST.other), otherLines)
+    section('stay', rateOf('stay'), stayLines),
+    section('food', rateOf('food'), foodLines),
+    section('other', rateOf('other'), otherLines)
   ];
   const sum = (k) => r2(sections.reduce((s, x) => s + x[k], 0));
   return { sections, amount: sum('amount'), taxable: sum('taxable'), cgst: sum('cgst'), sgst: sum('sgst'), total: sum('total') };

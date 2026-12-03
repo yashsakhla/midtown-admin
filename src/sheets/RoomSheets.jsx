@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
-import DocumentFields, { emptyDoc } from '../components/DocumentFields';
+import { useEffect, useRef, useState } from 'react';
+import CustomerPicker from '../components/CustomerPicker';
+import DocumentFields from '../components/DocumentFields';
 import ImagePicker from '../components/ImagePicker';
-import { DOC_REQUIRED } from '../lib/customers';
+import { DOC_REQUIRED, MIN_DOCS, emptyDocs, savedDocNames } from '../lib/customers';
 import { roomImg } from '../assets';
 import Field, { Row2 } from '../components/Field';
 import Pill from '../components/Pill';
@@ -239,8 +240,8 @@ export function CheckInSheet({ room: preselected }) {
   const [floorPick, setFloorPick] = useState('all');
   const [form, setForm] = useState({
     room: preselected || free[0]?.no || '',
-    guest: pbToday?.guest || '', phone: pbToday?.phone || '', vehicle: '', guests: String(Math.min(4, pbToday?.pax || 1)),
-    bookingId: pbToday?.id ?? null, doc: emptyDoc(), extraRooms: [],
+    guest: pbToday?.guest || '', phone: pbToday?.phone || '', address: '', gstin: '', vehicle: '', guests: String(Math.min(4, pbToday?.pax || 1)),
+    bookingId: pbToday?.id ?? null, docs: emptyDocs(), extraRooms: [],
     date: db.date, checkInTime: now(), nights: '1', checkOut: addDays(db.date, 1), checkOutTime: '12:00',
     amount: '', mode: 'Cash', dc: 'credit', narration: ''
   });
@@ -257,22 +258,70 @@ export function CheckInSheet({ room: preselected }) {
     setForm((f) => ({ ...f, nights, checkOut: addDays(f.date, Number(nights) || 1) }));
   };
 
-  const [match, setMatch] = useState(null);          // returning customer found by phone
+  const [match, setMatch] = useState(null);          // returning customer, picked or found by phone
   const [replaceDoc, setReplaceDoc] = useState(false);
+  const filled = useRef({});                         // values copied from the matched customer
+  const picks = useRef(0);                           // ignores late replies for an earlier pick
+
+  /** Copies the customer's details into the form. A picked customer overwrites; a phone match only fills blanks. */
+  const fill = (c, overwrite) => {
+    const before = filled.current;
+    const next = { guest: c?.name || '', address: c?.address || '', gstin: c?.gstin || '', vehicle: c?.vehicle || '' };
+    filled.current = next;
+    setForm((f) => {
+      const out = { ...f };
+      for (const k of Object.keys(next)) {
+        // A value copied from the previous customer must not stay behind for this one.
+        if (overwrite || !f[k] || f[k] === before[k]) out[k] = next[k];
+      }
+      return out;
+    });
+  };
+
+  /** Shows the customer at once, then adds the full profile (address, GSTIN, documents). */
+  const applyCustomer = async (c, overwrite) => {
+    const mine = (picks.current += 1);
+    setMatch(c);
+    setReplaceDoc(false);
+    fill(c, overwrite);
+    const full = await actions.loadCustomer(c.id);
+    if (!full || mine !== picks.current) return;
+    setMatch(full);
+    fill(full, false);
+  };
+
+  const selectCustomer = (c) => {
+    setForm((f) => ({ ...f, phone: c.phone, docs: emptyDocs() }));
+    applyCustomer(c, true);
+  };
+
+  const clearCustomer = () => {
+    picks.current += 1;
+    filled.current = {};
+    setMatch(null);
+    setForm((f) => ({ ...f, guest: '', phone: '', address: '', gstin: '', vehicle: '', docs: emptyDocs() }));
+  };
+
+  const last10 = (v) => String(v || '').replace(/\D/g, '').slice(-10);
   useEffect(() => {
-    const p = form.phone.replace(/\D/g, '');
-    if (p.length < 10) { setMatch(null); return undefined; }
+    const p = last10(form.phone);
+    if (match && last10(match.phone) === p) return undefined;   // already showing this customer
+    const drop = () => { picks.current += 1; setMatch(null); fill(null, false); };
+    if (p.length < 10) { if (match) drop(); return undefined; }
     let live = true;
     const t = setTimeout(async () => {
       const c = await actions.lookupCustomer(p);
       if (!live) return;
-      setMatch(c);
-      if (c) setForm((f) => ({ ...f, guest: f.guest || c.name }));
+      if (c) applyCustomer(c, false); else if (match) drop();
     }, 350);
     return () => { live = false; clearTimeout(t); };
   }, [form.phone]); // eslint-disable-line react-hooks/exhaustive-deps
-  const showDoc = !match?.hasDoc || replaceDoc;
-  const mustUpload = DOC_REQUIRED && !match?.hasDoc;
+
+  const savedDocs = savedDocNames(match);
+  // If the server says there is an ID but does not list the documents, do not ask again.
+  const docsComplete = !!match && (savedDocs.length >= MIN_DOCS || (match.hasDoc && !savedDocs.length));
+  const showDoc = !docsComplete || replaceDoc;
+  const mustUpload = DOC_REQUIRED && !docsComplete;
   const picked = free.find((r) => r.no === form.room);
   const perNight = picked ? rateFor(picked, form.guests) : 0;
   const nightsN = Number(form.nights) || 1;
@@ -295,7 +344,7 @@ export function CheckInSheet({ room: preselected }) {
   return (
     <Sheet
       title="New check-in"
-      footer={<button className="btn p" onClick={() => actions.checkIn({ ...form, customer: match, doc: showDoc ? form.doc : null, docRequired: mustUpload })}>Save check-in</button>}
+      footer={<button className="btn p" onClick={() => actions.checkIn({ ...form, customer: match, docs: showDoc ? form.docs : null, savedDocs, docRequired: mustUpload })}>Save check-in</button>}
     >
       <Row2>
         <Field
@@ -317,6 +366,8 @@ export function CheckInSheet({ room: preselected }) {
           )) : <option value="">No vacant room on this floor</option>}
         </Field>
       </Row2>
+
+      <CustomerPicker onPick={selectCustomer} />
 
       <Field label="Guest name" placeholder="As on ID proof" value={form.guest} onChange={set('guest')} />
       <Field as="select" label="Number of guests" value={form.guests} onChange={set('guests')}>
@@ -349,18 +400,27 @@ export function CheckInSheet({ room: preselected }) {
         <Field label="Vehicle" placeholder="CG04 XX 0000" value={form.vehicle} onChange={set('vehicle')} />
       </Row2>
 
+      <Field as="textarea" rows={2} label="Address" placeholder="Optional" value={form.address} onChange={set('address')} />
+      <Field label="Customer GSTIN" placeholder="Optional, 15 characters" maxLength={15} value={form.gstin}
+        onChange={(e) => setForm((f) => ({ ...f, gstin: e.target.value.toUpperCase() }))} />
+
       {match ? (
         <div style={{ background: 'var(--wash)', color: 'var(--blue)', borderRadius: 11, padding: '10px 12px', fontSize: 13, marginBottom: 10 }}>
           <b>Returning customer — {match.name}</b>
           <div style={{ fontSize: 12.5 }}>
             {match.visits} previous visit{match.visits === 1 ? '' : 's'}
-            {match.hasDoc ? ` · ${match.docType || 'ID'} already on file, no document needed` : ' · no ID on file yet'}
+            {docsComplete
+              ? ` · ${savedDocs.join(', ') || match.docType || 'ID'} already on file, no document needed`
+              : savedDocs.length ? ` · only ${savedDocs.join(', ')} on file, add one more` : ' · no ID on file yet'}
           </div>
-          {match.hasDoc && (
-            <button type="button" className="btn sm" style={{ marginTop: 6 }} onClick={() => setReplaceDoc((v) => !v)}>
-              {replaceDoc ? 'Keep existing document' : 'Upload a new document'}
-            </button>
-          )}
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+            {docsComplete && (
+              <button type="button" className="btn sm" onClick={() => setReplaceDoc((v) => !v)}>
+                {replaceDoc ? 'Keep existing documents' : 'Upload new documents'}
+              </button>
+            )}
+            <button type="button" className="btn sm" onClick={clearCustomer}>Clear customer</button>
+          </div>
         </div>
       ) : form.phone.replace(/\D/g, '').length >= 10 && (
         <p style={{ fontSize: 12, color: 'var(--muted)', margin: '0 0 8px' }}>New customer — a profile is created at check-in.</p>
@@ -369,9 +429,9 @@ export function CheckInSheet({ room: preselected }) {
       {showDoc && (
         <>
           <h3 style={{ margin: '6px 0 8px', fontSize: 14 }}>
-            ID document{mustUpload ? ' (required)' : ' (optional)'}
+            ID documents{mustUpload ? ' (required)' : ' (optional)'}
           </h3>
-          <DocumentFields value={form.doc} onChange={(doc) => setForm((f) => ({ ...f, doc }))} />
+          <DocumentFields value={form.docs} onChange={(docs) => setForm((f) => ({ ...f, docs }))} />
         </>
       )}
 
@@ -492,7 +552,7 @@ export function ShiftRoomSheet({ no, requestId }) {
 export function AddGuestSheet({ no }) {
   const { db, actions } = useHotel();
   const room = db.rooms.find((r) => r.no === no);
-  const [form, setForm] = useState({ name: '', phone: '', doc: emptyDoc() });
+  const [form, setForm] = useState({ name: '', phone: '', docs: emptyDocs() });
   if (!room) return null;
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -536,7 +596,7 @@ export function AddGuestSheet({ no }) {
       </p>
 
       <h3 style={{ margin: '10px 0 8px', fontSize: 14 }}>Guest ID (optional)</h3>
-      <DocumentFields label="ID document" value={form.doc} onChange={(doc) => setForm((f) => ({ ...f, doc }))} />
+      <DocumentFields value={form.docs} onChange={(docs) => setForm((f) => ({ ...f, docs }))} />
       <div style={{ height: 12 }} />
     </Sheet>
   );

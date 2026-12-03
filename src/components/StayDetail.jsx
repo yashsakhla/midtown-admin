@@ -144,7 +144,7 @@ export default function StayDetail({ room }) {
           <Row k="Food and room service" v={money(foodPart.total)} />
           <Row k="Other services" v={money(otherPart.total)} />
           <Row strong k="Total charges" v={money(bill.total)} />
-          <Row k="of which CGST + SGST" v={`${money(bill.cgst)} + ${money(bill.sgst)}`} />
+          {bill.cgst + bill.sgst > 0 && <Row k="of which CGST + SGST" v={`${money(bill.cgst)} + ${money(bill.sgst)}`} />}
           {paid !== null && <Row k="Paid so far" v={money(paid)} />}
           <Row strong k="Balance to collect" v={money(room.folio)} />
         </tbody>

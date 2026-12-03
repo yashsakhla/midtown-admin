@@ -2,11 +2,12 @@
 
 export const MARKS = [
   { code: 'P', label: 'Present', tone: 'g' },
+  { code: 'H', label: 'Half day', tone: 'b' },
   { code: 'A', label: 'Absent', tone: 'r' },
   { code: 'L', label: 'Leave', tone: 'o' }
 ];
 
-const NORM = { P: 'P', PRESENT: 'P', A: 'A', ABSENT: 'A', L: 'L', LEAVE: 'L', ON_LEAVE: 'L' };
+const NORM = { P: 'P', PRESENT: 'P', H: 'H', HALF_DAY: 'H', HALFDAY: 'H', A: 'A', ABSENT: 'A', L: 'L', LEAVE: 'L', ON_LEAVE: 'L' };
 export const normMark = (m) => NORM[String(m || '').toUpperCase()] || '';
 export const markLabel = (code) => MARKS.find((m) => m.code === code)?.label || 'Not marked';
 
@@ -30,7 +31,11 @@ export function monthCells(ym) {
 }
 
 /** Pay earned from attendance: monthly salary spread over the days of the month. */
-export function salaryAccrual({ salary, days, present, leave = 0, paidLeave = false }) {
+export function salaryAccrual({ salary, days, present, half = 0, leave = 0, paidLeave = false }) {
   const pay = (n) => Math.round(((Number(salary) || 0) * n) / days);
-  return { perDay: (Number(salary) || 0) / days, presentPay: pay(present), earned: pay(present + (paidLeave ? leave : 0)) };
+  const worked = present + half / 2;                        // a half day earns half a day's pay
+  const presentPay = pay(present);
+  const workedPay = pay(worked);
+  const earned = pay(worked + (paidLeave ? leave : 0));
+  return { perDay: (Number(salary) || 0) / days, presentPay, halfPay: workedPay - presentPay, leavePay: earned - workedPay, earned };
 }

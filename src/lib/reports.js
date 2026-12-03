@@ -11,7 +11,7 @@ export const REPORTS = [
   { key: 'online', label: 'Online food orders' }
 ];
 
-const ATTENDANCE = { P: 'Present', A: 'Absent', L: 'Leave' };
+const ATTENDANCE = { P: 'Present', H: 'Half day', A: 'Absent', L: 'Leave' };
 
 export function buildReport(db, key = 'daily') {
   switch (key) {

@@ -8,7 +8,7 @@ const Row = ({ k, v, strong }) => (
 );
 
 /** Salary earned in the shown month, worked out from the attendance marks. Information only; nothing is posted. */
-export default function SalaryPanel({ staff, ym, title, days, present, leave, absent, unmarked, ready }) {
+export default function SalaryPanel({ staff, ym, title, days, present, half, leave, absent, unmarked, ready }) {
   const { actions } = useHotel();
   const [paidLeave, setPaidLeave] = useState(false);
   const [advance, setAdvance] = useState({ key: '', data: null });
@@ -20,7 +20,7 @@ export default function SalaryPanel({ staff, ym, title, days, present, leave, ab
     return () => { live = false; };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const a = salaryAccrual({ salary: staff.salary, days, present, leave, paidLeave });
+  const a = salaryAccrual({ salary: staff.salary, days, present, half, leave, paidLeave });
   const taken = advance.key === key ? advance.data : undefined;       // undefined = still loading
 
   return (
@@ -33,7 +33,8 @@ export default function SalaryPanel({ staff, ym, title, days, present, leave, ab
               <Row k="Monthly salary" v={money(staff.salary)} />
               <Row k={`Per day (${days} days)`} v={`₹${a.perDay.toFixed(2)}`} />
               <Row k={`Present · ${present} day${present === 1 ? '' : 's'}`} v={money(a.presentPay)} />
-              <Row k={`Leave · ${leave} (${paidLeave ? 'paid' : 'unpaid'})`} v={money(a.earned - a.presentPay)} />
+              <Row k={`Half day · ${half} (half pay)`} v={money(a.halfPay)} />
+              <Row k={`Leave · ${leave} (${paidLeave ? 'paid' : 'unpaid'})`} v={money(a.leavePay)} />
               <Row k={`Absent · ${absent} (unpaid)`} v={money(0)} />
               <Row strong k="Earned so far" v={money(a.earned)} />
               {taken && taken.total > 0 && <Row k="Less: salary advance" v={`−${money(taken.total)}`} />}
