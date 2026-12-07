@@ -187,10 +187,10 @@ const totalRow = (v) => `<table style="width:100%"><tr><td><b>TOTAL</b></td><td 
  * `stream` says where the order came from (restaurant, room service, online platform).
  * `total` overrides the item sum for orders that only have an order value.
  */
-export function printKot({ stream, who, ref, items, menu, bySection = true, total, waiter, time, mode, note = '' }) {
+export function printKot({ stream, who, ref, items, menu, bySection = true, total, waiter, time, mode, note = '', title = 'KITCHEN ORDER TICKET (KOT)' }) {
   const row = (k, v) => (v ? `<div>${k}: <b>${esc(v)}</b></div>` : '');
   printHTML(`<div style="width:300px;padding:14px">
-    <div style="text-align:center"><b style="font-size:15px">${RESTAURANT_NAME.toUpperCase()}</b><br>KITCHEN ORDER TICKET (KOT)</div><hr>
+    <div style="text-align:center"><b style="font-size:15px">${RESTAURANT_NAME.toUpperCase()}</b><br>${esc(title)}</div><hr>
     ${row('Order from', stream)}${row('Table / room / party', who)}${row('KOT / order no', ref)}${row('Order time', time && fmtClock(time))}${row('Waiter', waiter)}${row('Payment', mode)}
     <div>Printed: ${printedAt()}</div><hr>
     ${slipRows(items, bySection ? groupItems(items, menu) : null)}<hr>

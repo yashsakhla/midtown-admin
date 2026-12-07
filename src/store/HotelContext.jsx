@@ -713,7 +713,9 @@ export function HotelProvider({ children }) {
     if (!amount) { toast('Enter the order value'); return false; }
     return run(() => api.post('/online-orders', {
       businessDate: businessDate(), platform: form.plat, orderId: form.oid || `ORD-${Date.now().toString().slice(-6)}`,
-      items: [{ name: form.items || 'Order', qty: 1, price: dec(amount) }],
+      items: form.lines?.length
+        ? form.lines.map((l) => ({ name: l.n, qty: l.q, price: dec(l.p) }))
+        : [{ name: form.items || 'Order', qty: 1, price: dec(amount) }],
       amount: dec(amount)
     }), 'Order added');
   }, [run, toast]);

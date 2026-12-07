@@ -123,7 +123,7 @@ export default function FoodScreen() {
                   {!cancelled && (
                     <div style={{ marginTop: 6, display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
                       <button className="btn sm" onClick={() => openSheet('editOnlineOrder', { id: o.id })}>Edit</button>
-                      <button className="btn sm" onClick={() => openSheet('bill', { kind: 'online', id: o.id })}>Print KOT</button>
+                      <button className="btn sm" onClick={() => openSheet('bill', { kind: 'online', id: o.id })}>Print slip</button>
                     </div>
                   )}
                 </div>

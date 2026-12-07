@@ -26,10 +26,10 @@ export function BillSheet({ kind, id }) {
 
   return (
     <Sheet
-      title={`Print KOT — ${who || rec.plat}`}
+      title={isKot ? `Print KOT — ${who}` : `Delivery slip — ${rec.plat}`}
       footer={
-        <button className="btn p" onClick={() => printKot({ stream, who, ref, items: lines, menu: db.menu, bySection, total, waiter: rec.waiter, time: rec.time })}>
-          Print KOT · {money(total)}
+        <button className="btn p" onClick={() => printKot({ title: isKot ? undefined : 'ONLINE DELIVERY SLIP', stream, who, ref, items: lines, menu: db.menu, bySection, total, waiter: rec.waiter, time: rec.time })}>
+          {isKot ? 'Print KOT' : 'Print delivery slip'} · {money(total)}
         </button>
       }
     >

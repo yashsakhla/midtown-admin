@@ -29,6 +29,10 @@ export function KotSheet() {
   const [room, setRoom] = useState(occupied[0]?.no || '');
   const [waiter, setWaiter] = useState(db.staff.find((s) => s.role === 'Waiter')?.name || '');
   const [items, setItems] = useState([]);
+  const [type, setType] = useState('room');                 // 'room' | 'online'
+  const [online, setOnline] = useState({ plat: 'Zomato', oid: '', customer: '', amount: '', note: '' });
+  const setO = (k) => (e) => setOnline((f) => ({ ...f, [k]: e.target.value }));
+  const isOnline = type === 'online';
 
   const add = (m) =>
     setItems((prev) => {
@@ -54,9 +58,23 @@ export function KotSheet() {
 
   /** Saves and charges the room, then prints the KOT. Nothing prints if the save fails. */
   const [saving, setSaving] = useState(false);
+  // The platform's order value can differ from menu prices; blank means the menu total.
+  const value = Number(online.amount) || total;
+  const ready = items.length > 0 && (isOnline || !!room);
   const saveAndPrint = async () => {
-    if (!room || !items.length || saving) return;
+    if (!ready || saving) return;
     setSaving(true);
+    if (isOnline) {
+      const oid = online.oid.trim() || `ORD-${Date.now().toString().slice(-6)}`;
+      const saved = await actions.addOnlineOrder({ plat: online.plat, oid, amount: value, lines: items });
+      setSaving(false);
+      if (saved === false) return;
+      printKot({
+        title: 'ONLINE DELIVERY SLIP', stream: `Online — ${online.plat}`, who: online.customer.trim(), ref: oid,
+        items, menu: db.menu, total: value, time: now(), note: online.note.trim()
+      });
+      return;
+    }
     const ok = await actions.sendKot(room, items, waiter);
     setSaving(false);
     if (ok === false) return;
@@ -65,13 +83,32 @@ export function KotSheet() {
 
   return (
     <Sheet
-      title="Room service slip"
+      title={isOnline ? 'Online delivery slip' : 'Room service slip'}
       footer={
-        <button type="button" className="btn p" disabled={saving || !room || !items.length} onClick={saveAndPrint}>
-          {saving ? 'Saving…' : `Save & Print${total ? ` · ${money(total)}` : ''}`}
+        <button type="button" className="btn p" disabled={saving || !ready} onClick={saveAndPrint}>
+          {saving ? 'Saving…' : `Save & Print${total ? ` · ${money(isOnline ? value : total)}` : ''}`}
         </button>
       }
     >
+      <div className="chips" style={{ marginBottom: 10 }}>
+        <button type="button" className={isOnline ? '' : 'on'} onClick={() => setType('room')}>Room service</button>
+        <button type="button" className={isOnline ? 'on' : ''} onClick={() => setType('online')}>Online delivery</button>
+      </div>
+      {isOnline ? (
+        <>
+          <Row2>
+            <Field as="select" label="Platform" value={online.plat} onChange={setO('plat')}>
+              {['Zomato', 'Swiggy', 'Magicpin', 'Direct call'].map((p) => <option key={p}>{p}</option>)}
+            </Field>
+            <Field label="Order id" placeholder="ZOM-00000" value={online.oid} onChange={setO('oid')} />
+          </Row2>
+          <Row2>
+            <Field label="Customer / rider" placeholder="Optional" value={online.customer} onChange={setO('customer')} />
+            <Field label="Order value (₹)" type="number" placeholder={String(total || 'Menu total')} value={online.amount} onChange={setO('amount')} />
+          </Row2>
+          <Field label="Note on slip" placeholder="Less spicy, no onion…" value={online.note} onChange={setO('note')} />
+        </>
+      ) : (
       <Row2>
         <Field as="select" label="Room" value={room} onChange={(e) => setRoom(e.target.value)}>
           {occupied.length
@@ -82,6 +119,7 @@ export function KotSheet() {
           {db.staff.map((s) => <option key={s.id}>{s.name}</option>)}
         </Field>
       </Row2>
+      )}
 
       <Field
         label="Add items" type="search" placeholder="Search dish or category…" autoComplete="off"
