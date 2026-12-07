@@ -3,9 +3,11 @@ import { fmtDate, money } from '../lib/format';
 import { kotsOfDay, summarizeKots } from '../lib/kot';
 import { printKotSummary } from '../lib/print';
 import Card from './Card';
+import Pill from './Pill';
 import { Kpi, KpiGrid } from './Kpi';
 
 const sub = { margin: '14px 0 4px', fontSize: 13, color: 'var(--ink)' };
+
 
 /** The day's kitchen orders at a glance: totals, order source, status and item-wise quantities. */
 export default function KotSummary({ kots, date, menu }) {
@@ -29,10 +31,14 @@ export default function KotSummary({ kots, date, menu }) {
           <table>
             <tbody>
               {s.streams.map((x) => (
-                <tr key={x.name}><td>{x.name} · {x.count} order{x.count === 1 ? '' : 's'}</td><td className="rt num">{money(x.value)}</td></tr>
+                <tr key={x.name}>
+                  <td><Pill tone={x.name === 'Room service' ? 'b' : 'o'}>{x.name}</Pill> · {x.count} order{x.count === 1 ? '' : 's'}</td>
+                  <td className="rt num">{money(x.value)}</td>
+                </tr>
               ))}
             </tbody>
           </table>
+
 
           <h4 style={sub}>By status</h4>
           <table>

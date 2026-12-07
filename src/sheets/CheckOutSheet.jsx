@@ -1,3 +1,4 @@
+import PaymentHistory from '../components/PaymentHistory';
 import { useEffect, useMemo, useState } from 'react';
 import Field, { Row2 } from '../components/Field';
 import Pill from '../components/Pill';
@@ -16,7 +17,7 @@ const h3 = { margin: '16px 0 8px', fontSize: 14 };
 const note = (bg, color) => ({ background: bg, color, borderRadius: 11, padding: '10px 12px', fontSize: 12.5, margin: '8px 0' });
 
 export function CheckOutSheet({ no }) {
-  const { db, actions, toast } = useHotel();
+  const { db, actions, toast, reload } = useHotel();
   const room = db.rooms.find((r) => r.no === no);
 
   // Tax rates: typed by hand, then saved to the server to fix them. Edit unlocks them again.
@@ -118,6 +119,7 @@ export function CheckOutSheet({ no }) {
       await api.put(`/stays/${room.stayId}/bill-tax`, { rates });
       setTaxRates(rates);
       setTaxLocked(true);
+      await reload();                                   // the server's balance now includes the saved GST
       toast('Tax rates saved');
     } catch (e) {
       toast(e?.message || 'Could not save tax rates');
@@ -147,6 +149,7 @@ export function CheckOutSheet({ no }) {
       }
     >
       <Field label="Guest" value={room.guest || ''} disabled readOnly />
+      <PaymentHistory room={room} />
 
       {lateNights > 0 && (
         <div style={{ borderLeft: '4px solid var(--red)', background: '#FDF2F1', color: 'var(--red)', borderRadius: 11, padding: '10px 12px', fontSize: 13, margin: '0 0 10px' }}>
@@ -196,6 +199,9 @@ export function CheckOutSheet({ no }) {
             </div>
           ))}
         </div>
+        {!taxLocked && bill.cgst + bill.sgst > 0 && (
+          <p style={{ fontSize: 12, color: 'var(--red)', margin: '6px 0 0' }}>Save the rates to add GST to the balance to collect.</p>
+        )}
       </div>
       <table>
         <tbody>

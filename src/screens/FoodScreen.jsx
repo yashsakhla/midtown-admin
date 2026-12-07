@@ -13,7 +13,7 @@ import { printKot } from '../lib/print';
 import { useHotel } from '../store/HotelContext';
 
 export default function FoodScreen() {
-  const { db, openSheet, actions } = useHotel();
+  const { db, openSheet, actions, setTab } = useHotel();
 
   const [cart, setCart] = useState([]);
   const [menuCat, setMenuCat] = useState('All');
@@ -92,6 +92,9 @@ export default function FoodScreen() {
 
   return (
     <>
+      <button type="button" className="btn p" style={{ width: '100%', marginBottom: 12 }} onClick={() => setTab('kotorders')}>
+        Order details &amp; past orders →
+      </button>
       <KpiGrid>
         <Kpi value={money(onlineSale)} label="Online food sale" />
         <Kpi value={running} label="Orders running" />

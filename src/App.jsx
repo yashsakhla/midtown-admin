@@ -5,6 +5,7 @@ import Toast from './components/Toast';
 import TopBar from './components/TopBar';
 import DayBookScreen from './screens/DayBookScreen';
 import FoodScreen from './screens/FoodScreen';
+import KotOrdersScreen from './screens/KotOrdersScreen';
 import LoginScreen from './screens/LoginScreen';
 import HomeScreen from './screens/HomeScreen';
 import MoreScreen from './screens/MoreScreen';
@@ -20,6 +21,7 @@ const SCREENS = {
   rooms: RoomsScreen,
   book: DayBookScreen,
   food: FoodScreen,
+  kotorders: KotOrdersScreen,
   more: MoreScreen,
   requests: RequestsScreen
 };

@@ -25,11 +25,12 @@ export const laundryRate = (item, service) => {
 };
 
 /** Extra charged on the whole order for same-day service. */
-export const EXPRESS_PCT = 50;
+export const EXPRESS_PCT = 50; // default only; staff can change it per order
 
-export const laundryTotals = (lines, express) => {
+export const laundryTotals = (lines, express, pct = EXPRESS_PCT) => {
   const sub = lines.reduce((t, l) => t + (Number(l.q) || 0) * (Number(l.p) || 0), 0);
-  const extra = express ? Math.round((sub * EXPRESS_PCT) / 100) : 0;
+  const p = Math.max(0, Number(pct) || 0);
+  const extra = express ? Math.round((sub * p) / 100) : 0;
   return { sub, extra, total: sub + extra };
 };
 

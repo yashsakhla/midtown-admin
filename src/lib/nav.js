@@ -29,6 +29,7 @@ export const PAGE = {
   book: ['Day book & cash', 'Every entry of the day, with opening balance and receipts by mode'],
   laundry: ['Laundry', 'Room requests, washing status and delivery'],
   food: ['Restaurant & orders', 'Table billing, room orders and kitchen slips'],
+  kotorders: ['Order details', 'Every kitchen order by day, with source, status and items'],
   more: ['Back office', 'Bookings, stock, staff, expenses and reports'],
   requests: ['Service requests', 'All guest requests, filter by date'],
   bookings: ['Bookings (OTA)', 'MakeMyTrip, Booking.com, Goibibo, Agoda and phone bookings'],

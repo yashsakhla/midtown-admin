@@ -4,6 +4,7 @@ import ListRow from '../components/ListRow';
 import Pill from '../components/Pill';
 import Sheet from '../components/Sheet';
 import StampFields from '../components/StampFields';
+import { checkOutFor, stayNights } from '../lib/hotelDay';
 import { addDays, fmtDate, money } from '../lib/format';
 import { GUEST_OPTIONS } from '../lib/rooms';
 import { occupiedRooms, PAYMENT_MODES } from '../lib/selectors';
@@ -92,11 +93,19 @@ export function EditGuestSheet({ no }) {
 
   const setNights = (e) => {
     const nights = e.target.value;
-    setForm((f) => ({ ...f, nights, checkOut: addDays(f.checkIn, Number(nights) || 1) }));
+    setForm((f) => ({ ...f, nights, checkOut: checkOutFor(f.checkIn, f.checkInTime, nights) }));
   };
   const setCheckIn = (e) => {
     const checkIn = e.target.value;
-    setForm((f) => ({ ...f, checkIn, checkOut: addDays(checkIn, Number(f.nights) || 1) }));
+    setForm((f) => ({ ...f, checkIn, checkOut: checkOutFor(checkIn, f.checkInTime, f.nights) }));
+  };
+  const setCheckInTime = (e) => {
+    const checkInTime = e.target.value;
+    setForm((f) => ({ ...f, checkInTime, checkOut: checkOutFor(f.checkIn, checkInTime, f.nights) }));
+  };
+  const setCheckOut = (e) => {
+    const checkOut = e.target.value;
+    setForm((f) => ({ ...f, checkOut, nights: String(stayNights(f.checkIn, f.checkInTime, checkOut)) }));
   };
 
   const payAmount = Number(form.payAmount) || 0;
@@ -127,6 +136,10 @@ export function EditGuestSheet({ no }) {
             </>
           )}
           <div style={{ height: 8 }} />
+          <button className="btn" onClick={() => openSheet('payment', { no })}>
+            Add payment &amp; history
+          </button>
+          <div style={{ height: 8 }} />
           <button className="btn" onClick={() => openSheet('checkOut', { no })}>
             Check out &amp; settle
           </button>
@@ -141,8 +154,8 @@ export function EditGuestSheet({ no }) {
       <Field as="select" label="Number of guests" value={form.guests} onChange={set('guests')}>
         {GUEST_OPTIONS.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
       </Field>
-      <StampFields label="Check-in" date={form.checkIn} time={form.checkInTime} onDate={setCheckIn} onTime={set('checkInTime')} />
-      <StampFields label="Check-out" date={form.checkOut} time={form.checkOutTime} onDate={set('checkOut')} onTime={set('checkOutTime')} />
+      <StampFields label="Check-in" date={form.checkIn} time={form.checkInTime} onDate={setCheckIn} onTime={setCheckInTime} />
+      <StampFields label="Check-out" date={form.checkOut} time={form.checkOutTime} onDate={setCheckOut} onTime={set('checkOutTime')} />
       <Row2>
         <Field label="Nights" type="number" value={form.nights} onChange={setNights} />
         <Field label="Folio balance" type="number" value={form.folio} onChange={set('folio')} />

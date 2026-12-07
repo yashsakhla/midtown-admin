@@ -15,6 +15,7 @@ import { availableRooms } from '../lib/availability';
 import { bookingState, bookingToday } from '../lib/bookings';
 import { GST, roomGstRate } from '../lib/billing';
 import { printFoodInvoice, printKot, printRoomInvoice, printSalarySlip } from '../lib/print';
+import { checkOutFor, stayNights } from '../lib/hotelDay';
 import { KOT_SECTIONS } from '../lib/kot';
 import { lowStock, PAYMENT_MODES } from '../lib/selectors';
 import { STOCK_CATEGORIES, unitOptions } from '../lib/stock';
@@ -42,36 +43,33 @@ export function KotSheet() {
 
   const total = items.reduce((s, i) => s + i.p * i.q, 0);
 
-  /** Prints only. Nothing is sent to the server. */
-  const printOnly = () => {
-    if (!room || !items.length) return;
-    printKot({ stream: 'Room service', who: `Room ${room}`, items, menu: db.menu, waiter, time: now() });
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
+  const term = query.trim().toLowerCase();
+  const matches = db.menu.filter((m) => `${m.n} ${m.c || ''}`.toLowerCase().includes(term));
+  const pick = (m) => {
+    add(m);
+    setQuery('');
   };
 
-  /** Saves and charges the room. Nothing is printed. */
+  /** Saves and charges the room, then prints the KOT. Nothing prints if the save fails. */
   const [saving, setSaving] = useState(false);
-  const save = async () => {
+  const saveAndPrint = async () => {
     if (!room || !items.length || saving) return;
     setSaving(true);
-    await actions.sendKot(room, items, waiter);
+    const ok = await actions.sendKot(room, items, waiter);
     setSaving(false);
+    if (ok === false) return;
+    printKot({ stream: 'Room service', who: `Room ${room}`, items, menu: db.menu, waiter, time: now() });
   };
 
   return (
     <Sheet
       title="Room service slip"
       footer={
-        <>
-          <Row2>
-            <button type="button" className="btn" disabled={!room || !items.length} onClick={printOnly}>Print KOT</button>
-            <button type="button" className="btn p" disabled={saving || !room || !items.length} onClick={save}>
-              {saving ? 'Saving…' : `Save & charge room${total ? ` · ${money(total)}` : ''}`}
-            </button>
-          </Row2>
-          <p style={{ fontSize: 11.5, color: 'var(--muted)', margin: '8px 0 0' }}>
-            Print KOT does not save or charge. Save records the order on the room without printing.
-          </p>
-        </>
+        <button type="button" className="btn p" disabled={saving || !room || !items.length} onClick={saveAndPrint}>
+          {saving ? 'Saving…' : `Save & Print${total ? ` · ${money(total)}` : ''}`}
+        </button>
       }
     >
       <Row2>
@@ -85,12 +83,34 @@ export function KotSheet() {
         </Field>
       </Row2>
 
-      <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--muted)' }}>Add items</label>
-      <div className="chips" style={{ marginTop: 6 }}>
-        {db.menu.map((m) => (
-          <button key={m.n} onClick={() => add(m)}>{m.n}</button>
-        ))}
-      </div>
+      <Field
+        label="Add items" type="search" placeholder="Search dish or category…" autoComplete="off"
+        value={query}
+        onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
+        onFocus={() => setOpen(true)}
+        onClick={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setOpen(false);
+          if (e.key === 'Enter' && term && matches[0]) { e.preventDefault(); pick(matches[0]); }
+        }}
+      />
+      {open && (
+        <div style={{ maxHeight: 220, overflowY: 'auto', border: '1px solid var(--line, #e5e7eb)', borderRadius: 11, marginBottom: 10 }}>
+          {matches.length ? matches.map((m) => (
+            <button
+              key={m.id ?? m.n} type="button"
+              // keeps the search box focused, so the list stays open while picking
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => pick(m)}
+              style={{ display: 'flex', justifyContent: 'space-between', width: '100%', gap: 10, padding: '9px 12px', background: 'none', border: 0, borderBottom: '1px solid var(--line, #e5e7eb)', textAlign: 'left', cursor: 'pointer', color: 'var(--ink)', fontSize: 13.5 }}
+            >
+              <span>{m.n}<span style={{ color: 'var(--muted)', fontSize: 11.5 }}>{m.c ? ` · ${m.c}` : ''}</span></span>
+              <span className="num">{money(m.p)}</span>
+            </button>
+          )) : <div style={{ padding: '9px 12px', color: 'var(--muted)', fontSize: 13 }}>No dish found.</div>}
+        </div>
+      )}
 
       {items.map((i) => (
         <div key={i.n} style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '10px 0' }}>
@@ -778,18 +798,17 @@ export function EditMenuItemSheet({ id }) {
 /* ------------------------------------------------------------ GST invoice */
 
 const INVOICE_NO = (n) => `MTH/${new Date().getFullYear()}/${String(n).padStart(3, '0')}`;
-const nightsBetween = (a, b) => Math.max(1, Math.round((new Date(b) - new Date(a)) / 86400000) || 1);
 
 /** Everything on the form comes from the chosen room's stay; the manager can change any of it. */
 function roomDefaults(room, date) {
   const guests = room?.guests || 1;
   const checkIn = room?.checkIn || date;
-  const checkOut = room?.checkOut || addDays(checkIn, 1);
+  const checkOut = room?.checkOut || checkOutFor(checkIn, room?.checkInTime, 1);
   const rate = room ? (room.guest ? room.stayRate : rateFor(room, guests)) : 0;
   return {
     room: room?.no || '', type: room?.type || '', guest: room?.guest || '', phone: room?.phone || '',
     checkInTime: room?.checkInTime || '', checkOutTime: room?.checkOutTime || '',
-    persons: String(guests), checkIn, checkOut, nights: String(room?.nights || nightsBetween(checkIn, checkOut)),
+    persons: String(guests), checkIn, checkOut, nights: String(room?.nights || stayNights(checkIn, room?.checkInTime, checkOut)),
     rate: rate ? String(rate) : '', gstRate: String(roomGstRate(rate || 0))
   };
 }
@@ -808,9 +827,9 @@ function HotelInvoiceForm({ tabs }) {
     const r = db.rooms.find((x) => x.no === e.target.value);
     setForm((f) => ({ ...f, ...roomDefaults(r, db.date) }));
   };
-  const setCheckIn = (e) => { const checkIn = e.target.value; setForm((f) => ({ ...f, checkIn, checkOut: addDays(checkIn, Number(f.nights) || 1) })); };
-  const setNights = (e) => { const nights = e.target.value; setForm((f) => ({ ...f, nights, checkOut: addDays(f.checkIn, Number(nights) || 1) })); };
-  const setCheckOut = (e) => { const checkOut = e.target.value; setForm((f) => ({ ...f, checkOut, nights: String(nightsBetween(f.checkIn, checkOut)) })); };
+  const setCheckIn = (e) => { const checkIn = e.target.value; setForm((f) => ({ ...f, checkIn, checkOut: checkOutFor(checkIn, f.checkInTime, f.nights) })); };
+  const setNights = (e) => { const nights = e.target.value; setForm((f) => ({ ...f, nights, checkOut: checkOutFor(f.checkIn, f.checkInTime, nights) })); };
+  const setCheckOut = (e) => { const checkOut = e.target.value; setForm((f) => ({ ...f, checkOut, nights: String(stayNights(f.checkIn, f.checkInTime, checkOut)) })); };
   const setRate = (e) => {
     const rate = e.target.value;
     setForm((f) => ({ ...f, rate }));
@@ -870,7 +889,7 @@ function HotelInvoiceForm({ tabs }) {
         <Field label="No. of persons" type="number" value={form.persons} onChange={set('persons')} />
         <Field label="Nights" type="number" value={form.nights} onChange={setNights} />
       </Row2>
-      <StampFields label="Check-in" date={form.checkIn} time={form.checkInTime} onDate={setCheckIn} onTime={set('checkInTime')} />
+      <StampFields label="Check-in" date={form.checkIn} time={form.checkInTime} onDate={setCheckIn} onTime={(e) => { const checkInTime = e.target.value; setForm((f) => ({ ...f, checkInTime, checkOut: checkOutFor(f.checkIn, checkInTime, f.nights) })); }} />
       <StampFields label="Check-out" date={form.checkOut} time={form.checkOutTime} onDate={setCheckOut} onTime={set('checkOutTime')} />
 
       <Field label="Description" value={form.desc} onChange={set('desc')} />

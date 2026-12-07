@@ -9,6 +9,7 @@ import {
   AddMenuItemSheet, AddStockSheet, EditMenuItemSheet, EditOnlineOrderSheet, EditStockSheet, GstInvoiceSheet, InventorySheet, KotSheet, OnlineOrderSheet
 } from './OpsSheets';
 import { AddStaffSheet, EditStaffSheet, StaffSheet } from './StaffSheets';
+import { PaymentSheet } from './PaymentSheet';
 import RequestSheet from './RequestSheet';
 import { BillSheet } from './BillSheet';
 import { LaundryOrderSheet, LaundrySheet } from './LaundrySheets';
@@ -24,6 +25,7 @@ const SHEETS = {
   addRoom: AddRoomSheet,
   checkIn: CheckInSheet,
   checkOut: CheckOutSheet,
+  payment: PaymentSheet,
   shiftRoom: ShiftRoomSheet,
   addGuest: AddGuestSheet,
   removeGuest: RemoveGuestSheet,

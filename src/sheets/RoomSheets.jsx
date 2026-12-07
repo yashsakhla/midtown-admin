@@ -10,6 +10,7 @@ import Sheet from '../components/Sheet';
 import StampFields from '../components/StampFields';
 import StayDetail from '../components/StayDetail';
 import { addDays, fmtDate, money, now } from '../lib/format';
+import { HOTEL_DAY_START, checkOutFor, hotelDate, stayNights } from '../lib/hotelDay';
 import { GUEST_OPTIONS, ROOM_CATEGORIES, ROOM_FEATURES, EXTRA_GUEST_CHARGE, extraChargeOf, extraGuests, nightsLeft, rateFor, shiftPreview } from '../lib/rooms';
 import { useHotel } from '../store/HotelContext';
 
@@ -59,6 +60,8 @@ export function RoomSheet({ no }) {
     occupied: (
       <>
         <button className="btn p" onClick={() => openSheet('checkOut', { no })}>Check out &amp; settle</button>
+        <div style={{ height: 8 }} />
+        <button className="btn" onClick={() => openSheet('payment', { no })}>Add payment</button>
         <div style={{ height: 8 }} />
         <button className="btn" onClick={() => { closeSheet(); setTab('food'); }}>Take room order</button>
         <div style={{ height: 8 }} />
@@ -238,11 +241,13 @@ export function CheckInSheet({ room: preselected }) {
   const floors = [...new Set(free.map((r) => r.floor))].sort((a, b) => a - b);
 
   const [floorPick, setFloorPick] = useState('all');
+  // The clock date, not the open business day: at 1 AM the two differ.
+  const [arrival] = useState(() => ({ date: new Date().toLocaleDateString('en-CA'), time: now() }));
   const [form, setForm] = useState({
     room: preselected || free[0]?.no || '',
     guest: pbToday?.guest || '', phone: pbToday?.phone || '', address: '', gstin: '', vehicle: '', guests: String(Math.min(4, pbToday?.pax || 1)),
     bookingId: pbToday?.id ?? null, docs: emptyDocs(), extraRooms: [],
-    date: db.date, checkInTime: now(), nights: '1', checkOut: addDays(db.date, 1), checkOutTime: '12:00',
+    date: arrival.date, checkInTime: arrival.time, nights: '1', checkOut: checkOutFor(arrival.date, arrival.time, 1), checkOutTime: '12:00',
     amount: '', mode: 'Cash', dc: 'credit', narration: ''
   });
 
@@ -251,11 +256,19 @@ export function CheckInSheet({ room: preselected }) {
   /** Keep the check-out date in step with check-in date and nights. */
   const setDate = (e) => {
     const date = e.target.value;
-    setForm((f) => ({ ...f, date, checkOut: addDays(date, Number(f.nights) || 1) }));
+    setForm((f) => ({ ...f, date, checkOut: checkOutFor(date, f.checkInTime, f.nights) }));
   };
   const setNights = (e) => {
     const nights = e.target.value;
-    setForm((f) => ({ ...f, nights, checkOut: addDays(f.date, Number(nights) || 1) }));
+    setForm((f) => ({ ...f, nights, checkOut: checkOutFor(f.date, f.checkInTime, nights) }));
+  };
+  const setTime = (e) => {
+    const checkInTime = e.target.value;
+    setForm((f) => ({ ...f, checkInTime, checkOut: checkOutFor(f.date, checkInTime, f.nights) }));
+  };
+  const setOut = (e) => {
+    const checkOut = e.target.value;
+    setForm((f) => ({ ...f, checkOut, nights: String(stayNights(f.date, f.checkInTime, checkOut)) }));
   };
 
   const [match, setMatch] = useState(null);          // returning customer, picked or found by phone
@@ -435,9 +448,14 @@ export function CheckInSheet({ room: preselected }) {
         </>
       )}
 
-      <StampFields label="Check-in" date={form.date} time={form.checkInTime} onDate={setDate} onTime={set('checkInTime')} />
+      <StampFields label="Check-in" date={form.date} time={form.checkInTime} onDate={setDate} onTime={setTime} />
+      {hotelDate(form.date, form.checkInTime) !== form.date && (
+        <p style={{ fontSize: 12.5, color: '#A55A00', margin: '0 0 8px' }}>
+          Arrival before {HOTEL_DAY_START}: charged from the night of {fmtDate(hotelDate(form.date, form.checkInTime))}.
+        </p>
+      )}
       <Field label="Nights" type="number" value={form.nights} onChange={setNights} />
-      <StampFields label="Check-out" date={form.checkOut} time={form.checkOutTime} onDate={set('checkOut')} onTime={set('checkOutTime')} />
+      <StampFields label="Check-out" date={form.checkOut} time={form.checkOutTime} onDate={setOut} onTime={set('checkOutTime')} />
 
       {picked && (
         <table>

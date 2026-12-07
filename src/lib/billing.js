@@ -6,7 +6,7 @@
  */
 
 export const GST = {
-  /** true: tariffs and prices already include GST, so tax is shown as a breakup and the totals do not change. */
+  /** Default "rate type" of the standalone GST invoice form only. The guest bill always adds GST on top. */
   inclusive: true,
   roomSlabs: [{ upTo: 7500, rate: 5 }, { upTo: Infinity, rate: 18 }]   // by nightly room price
 };
@@ -15,12 +15,11 @@ export const roomGstRate = (nightly) => GST.roomSlabs.find((s) => nightly <= s.u
 
 const r2 = (v) => Math.round(v * 100) / 100;
 
-/** Splits an amount into taxable value, CGST and SGST at `rate` percent. */
+/** Adds CGST and SGST at `rate` percent on top of a listed amount. */
 export function taxSplit(amount, rate) {
   const a = Number(amount) || 0;
-  const taxable = GST.inclusive ? a / (1 + rate / 100) : a;
-  const tax = GST.inclusive ? a - taxable : (a * rate) / 100;
-  return { taxable: r2(taxable), cgst: r2(tax / 2), sgst: r2(tax / 2), total: r2(taxable + tax) };
+  const tax = (a * rate) / 100;
+  return { taxable: r2(a), cgst: r2(tax / 2), sgst: r2(tax / 2), total: r2(a + tax) };
 }
 
 export const SECTION_TITLES = { stay: 'Room / stay', food: 'Food & room service', other: 'Other services' };
@@ -49,9 +48,15 @@ export function buildBill(room, db, rates = {}) {
   const foodLines = db.kots.filter((k) => k.status !== 'Cancelled' && (k.stayId ? k.stayId === room.stayId : k.room === room.no))
     .flatMap((k) => k.items.map((i) => ({ d: `${i.n} (${k.time})`, q: i.q, rate: i.p, amount: i.q * i.p })));
 
-  const otherLines = db.requests
-    .filter((r) => r.stayId === room.stayId && r.price > 0 && r.status === 'DONE')
-    .map((r) => ({ d: r.label, q: 1, rate: r.price, amount: r.price }));
+  const laundry = (db.laundry || []).filter((o) => o.stayId === room.stayId && o.billTo === 'ROOM' && o.status !== 'Cancelled');
+  const laundryRequests = new Set(laundry.map((o) => o.requestId).filter(Boolean));   // billed once, as the order
+
+  const otherLines = [
+    ...db.requests
+      .filter((r) => r.stayId === room.stayId && r.price > 0 && r.status === 'DONE' && !laundryRequests.has(r.id))
+      .map((r) => ({ d: r.label, q: 1, rate: r.price, amount: r.price })),
+    ...laundry.map((o) => ({ d: `Laundry${o.no ? ` ${o.no}` : ''}`, q: 1, rate: o.amount, amount: o.amount }))
+  ];
 
   const sections = [
     section('stay', rateOf('stay'), stayLines),

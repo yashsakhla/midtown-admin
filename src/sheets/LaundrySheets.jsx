@@ -134,7 +134,7 @@ export function LaundryOrderSheet({ room: presetRoom = '', requestId = null, not
   const [form, setForm] = useState({
     source: presetRoom || occupied.length ? 'ROOM' : 'WALK_IN',
     room: start?.no || '', guest: start?.guest || '', phone: start?.phone || '',
-    express: false, expected: addDays(db.date, 1), billTo: 'ROOM', mode: 'Cash', note: note || '', requestId
+    express: false, expressPct: String(EXPRESS_PCT), expected: addDays(db.date, 1), billTo: 'ROOM', mode: 'Cash', note: note || '', requestId
   });
   const [lines, setLines] = useState([newLine()]);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -159,7 +159,7 @@ export function LaundryOrderSheet({ room: presetRoom = '', requestId = null, not
     return next;
   }));
 
-  const { sub, extra, total } = laundryTotals(lines, form.express);
+  const { sub, extra, total } = laundryTotals(lines, form.express, form.expressPct);
 
   return (
     <Sheet
@@ -210,8 +210,16 @@ export function LaundryOrderSheet({ room: presetRoom = '', requestId = null, not
           <label>Express service</label>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, padding: '10px 0', color: 'var(--ink)', fontWeight: 500 }}>
             <input type="checkbox" style={{ width: 'auto' }} checked={form.express} onChange={setExpress} />
-            Same day · +{EXPRESS_PCT}%
+            Same day
           </label>
+          {form.express && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13.5, color: 'var(--ink)' }}>
+              Extra
+              <input type="number" min="0" aria-label="Express percentage" style={{ width: 80 }}
+                value={form.expressPct} onChange={set('expressPct')} />
+              %
+            </label>
+          )}
         </div>
       </Row2>
       <Row2>
@@ -230,7 +238,7 @@ export function LaundryOrderSheet({ room: presetRoom = '', requestId = null, not
       <table>
         <tbody>
           <tr><td>Clothes total</td><td className="rt num">{money(sub)}</td></tr>
-          {form.express && <tr><td>Express charge {EXPRESS_PCT}%</td><td className="rt num">{money(extra)}</td></tr>}
+          {form.express && <tr><td>Express charge {Number(form.expressPct) || 0}%</td><td className="rt num">{money(extra)}</td></tr>}
           <tr><td><b>Order total</b></td><td className="rt num" style={{ fontSize: 16, color: 'var(--ink)' }}>{money(total)}</td></tr>
         </tbody>
       </table>

@@ -4,6 +4,7 @@ import {
   buildCash, buildRegister, mapAdvances, mapDay, mapStaySummary, dcOut, dec, emptyDb, list, mapBooking, mapCustomer, mapEntry, mapExpense, mapInvoice, mapMenu,
   mapKot, mapLaundry, mapOnline, mapRequest, mapRoom, mapRoomTypes, mapStaff, mapStock, modeOut, one, roomStatusOut
 } from '../api/mappers';
+import { checkOutFor } from '../lib/hotelDay';
 import { normMark } from '../lib/attendance';
 import { bookingRoomMatch } from '../lib/availability';
 import { bookingState, bookingToday } from '../lib/bookings';
@@ -396,7 +397,7 @@ export function HotelProvider({ children }) {
           groupKey, groupSize: picked.length, isGroupPrimary: i === 0,
           vehicle: form.vehicle && form.vehicle !== '—' ? form.vehicle : undefined,
           checkInDate: form.date, checkInTime: form.checkInTime || now(),
-          checkOut: form.checkOut || addDays(form.date, nights), checkOutTime: form.checkOutTime || undefined, nights,
+          checkOut: form.checkOut || checkOutFor(form.date, form.checkInTime || now(), nights), checkOutTime: form.checkOutTime || undefined, nights,
           guests, rate: dec(rateFor(rm, guests)), bookingId: i === 0 ? (form.bookingId ?? null) : null
         });
         const stay = one(res, 'stay');
@@ -488,6 +489,16 @@ export function HotelProvider({ children }) {
     }), `${n} extra night${n > 1 ? 's' : ''} added to the folio`, { close: false });
   }, [run, toast]);
 
+  /** Advance, part payment or refund during the stay. The sheet stays open so the history updates. */
+  const addStayPayment = useCallback((no, form) => {
+    if (dayBlocked()) return false;
+    const room = roomOf(no);
+    const amount = Number(form.amount) || 0;
+    if (!room?.stayId || amount <= 0) { toast('Enter the amount'); return false; }
+    return run(() => postPayment(room.stayId, PAY_KIND[form.type], amount, form.mode, form.narration || `${form.type} — room ${no}`),
+      `${form.type} of ₹${amount} added`, { close: false });
+  }, [run, toast]);
+
   const updateGuestStay = useCallback((no, form) => {
     const room = roomOf(no);
     if (!room?.stayId) return false;
@@ -497,7 +508,7 @@ export function HotelProvider({ children }) {
       guests: Math.min(4, Math.max(1, Number(form.guests) || 1)),
       guestName: form.guest, vehicle: form.vehicle && form.vehicle !== '—' ? form.vehicle : undefined,
       checkInDate: form.checkIn || undefined, checkInTime: form.checkInTime || undefined,
-      checkOut: form.checkOut || addDays(form.checkIn, Number(form.nights) || 1),
+      checkOut: form.checkOut || checkOutFor(form.checkIn, form.checkInTime, form.nights),
       checkOutTime: form.checkOutTime || undefined
     };
     if (kind && amount) {
@@ -665,14 +676,14 @@ export function HotelProvider({ children }) {
     const room = isRoom ? roomOf(form.room) : null;
     if (isRoom && !room?.stayId) { toast('That room has no active stay'); return false; }
     if (!isRoom && !(form.guest || '').trim()) { toast('Enter the guest name'); return false; }
-    const { total } = laundryTotals(form.lines, form.express);
+    const { total } = laundryTotals(form.lines, form.express, form.expressPct);
     if (!total) { toast('Enter the rate for the clothes'); return false; }
     return run(async () => {
       await api.post('/laundry/orders', {
         source: form.requestId ? 'ROOM_REQUEST' : isRoom ? 'STAFF' : 'WALK_IN', requestId: form.requestId || undefined,
         stayId: room?.stayId ?? null, roomId: room?.id ?? null,
         guestName: isRoom ? room.guest : form.guest.trim(), phone: isRoom ? room.phone : form.phone,
-        express: !!form.express, expectedDate: form.expected || undefined,
+        express: !!form.express, expressPct: form.express ? Number(form.expressPct) || 0 : undefined, expectedDate: form.expected || undefined,
         billTo: form.billTo, mode: form.billTo === 'PAY_NOW' ? modeOut(form.mode) : undefined,
         items, amount: dec(total), note: form.note || undefined, businessDate: businessDate(), time: now()
       });
@@ -1000,7 +1011,7 @@ export function HotelProvider({ children }) {
       addBooking, updateBooking, deleteBooking, adjustStock, setAttendance, addExpense, addExtraNights,
       payExpenseDue, updateExpense, deleteExpense, customerCredit, addMenuItem, addStock, updateStock, deleteStock, addStaff, updateStaff, deleteStaff, fetchAttendance,
       updateMenuItem, deleteMenuItem, fetchStaySummary, fetchStaffAdvances,
-      updateGuestStay, deleteStay, saveInvoice, updateRequest
+      updateGuestStay, addStayPayment, deleteStay, saveInvoice, updateRequest
     }
   }), [
     fullDb, tab, sheet, toastMsg, openSheet, closeSheet, toast, authed, loading, signIn, signOut, reload, isAdmin, attVersion,
@@ -1010,7 +1021,7 @@ export function HotelProvider({ children }) {
     addOnlineOrder, updateOnlineStatus, addBooking, updateBooking, deleteBooking, adjustStock, setAttendance, addExpense, addExtraNights,
     payExpenseDue, updateExpense, deleteExpense, customerCredit, addMenuItem, addStock, updateStock, deleteStock, addStaff, updateStaff, deleteStaff, fetchAttendance,
     updateMenuItem, deleteMenuItem, fetchStaySummary, fetchStaffAdvances,
-    updateGuestStay, deleteStay, saveInvoice, updateRequest
+    updateGuestStay, addStayPayment, deleteStay, saveInvoice, updateRequest
   ]);
 
   return <HotelContext.Provider value={value}>{children}</HotelContext.Provider>;
