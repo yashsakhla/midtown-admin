@@ -477,17 +477,16 @@ export function HotelProvider({ children }) {
     }, 'Checked out — sent to housekeeping');
   }, [run]);
 
-  /** Charges extra nights past the booked check-out date and extends the stay to cover them. */
-  const addExtraNights = useCallback((no, nights, reason) => {
+  /** Charges extra nights by moving the check-out date later; the server re-prices the stay. */
+  const addExtraNights = useCallback((no, nights) => {
     if (dayBlocked()) return false;
     const room = roomOf(no);
     const n = Math.max(1, Math.round(Number(nights) || 0));
     if (!room?.stayId) return false;
-    return run(() => api.post(`/stays/${room.stayId}/extra-nights`, {
-      nights: n, rate: dec(room.stayRate), businessDate: businessDate(), time: now(),
-      reason: reason || 'Stayed past check-out date'
-    }), `${n} extra night${n > 1 ? 's' : ''} added to the folio`, { close: false });
-  }, [run, toast]);
+    const from = room.checkOut || businessDate();
+    return run(() => api.patch(`/stays/${room.stayId}`, { checkOut: addDays(from, n) }),
+      `Stay extended by ${n} night${n > 1 ? 's' : ''}`, { close: false });
+  }, [run]);
 
   /** Advance, part payment or refund during the stay. The sheet stays open so the history updates. */
   const addStayPayment = useCallback((no, form) => {

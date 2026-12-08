@@ -1,3 +1,4 @@
+import StayHistoryItem from '../components/StayHistoryItem';
 import { useEffect, useMemo, useState } from 'react';
 import Card from '../components/Card';
 import DocumentFields from '../components/DocumentFields';
@@ -190,18 +191,9 @@ export function CustomerSheet({ id }) {
       )}
 
       <h3 style={{ margin: '18px 0 8px', fontSize: 14 }}>Stay history</h3>
-      {c.stays.length ? c.stays.map((s) => (
-        <ListRow key={s.id}>
-          <div className="t">
-            <b>Room {s.room}{s.roomType ? ` · ${s.roomType}` : ''}</b>
-            <span>{fmtDate(s.checkIn)} → {fmtDate(s.checkOut)} · {s.nights} night{s.nights === 1 ? '' : 's'} · {s.guests} guest{s.guests === 1 ? '' : 's'}</span>
-          </div>
-          <div style={{ textAlign: 'right' }}>
-            <div className="num" style={{ color: 'var(--ink)' }}>{money(s.amount)}</div>
-            {s.balance > 0 ? <Pill tone="r">Due {money(s.balance)}</Pill> : <Pill tone="g">{s.status || 'Paid'}</Pill>}
-          </div>
-        </ListRow>
-      )) : <p style={{ fontSize: 12.5, color: 'var(--muted)' }}>No stays recorded yet.</p>}
+      {c.stays.length
+        ? c.stays.map((s) => <StayHistoryItem key={s.id} stay={s} />)
+        : <p style={{ fontSize: 12.5, color: 'var(--muted)' }}>No stays recorded yet.</p>}
 
       {c.payments.length > 0 && (
         <>
