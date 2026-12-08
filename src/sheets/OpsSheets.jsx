@@ -24,12 +24,15 @@ import { useHotel } from '../store/HotelContext';
 /* -------------------------------------------------------- room-service KOT */
 
 export function KotSheet() {
-  const { db, actions } = useHotel();
+  const { db, actions, closeSheet } = useHotel();
   const occupied = db.rooms.filter((r) => r.status === 'occupied');
   const [room, setRoom] = useState(occupied[0]?.no || '');
   const [waiter, setWaiter] = useState(db.staff.find((s) => s.role === 'Waiter')?.name || '');
   const [items, setItems] = useState([]);
-  const [type, setType] = useState('room');                 // 'room' | 'online'
+  const [type, setType] = useState('room');                 // 'room' | 'online' | 'offline'
+  const [offline, setOffline] = useState({ party: '', mode: 'Cash', amount: '' });
+  const setF = (k) => (e) => setOffline((f) => ({ ...f, [k]: e.target.value }));
+  const isOffline = type === 'offline';
   const [online, setOnline] = useState({ plat: 'Zomato', oid: '', customer: '', amount: '', note: '' });
   const setO = (k) => (e) => setOnline((f) => ({ ...f, [k]: e.target.value }));
   const isOnline = type === 'online';
@@ -60,10 +63,24 @@ export function KotSheet() {
   const [saving, setSaving] = useState(false);
   // The platform's order value can differ from menu prices; blank means the menu total.
   const value = Number(online.amount) || total;
-  const ready = items.length > 0 && (isOnline || !!room);
+  const received = offline.amount === '' ? total : Number(offline.amount) || 0;
+  const payable = isOnline ? value : isOffline ? received : total;
+  const ready = items.length > 0 && (isOnline || (isOffline ? received > 0 : !!room));
   const saveAndPrint = async () => {
     if (!ready || saving) return;
     setSaving(true);
+    if (isOffline) {
+      const party = offline.party.trim() || 'Walk-in';
+      const saved = await actions.settleBill(items, party, offline.mode, received);
+      setSaving(false);
+      if (saved === false) return;
+      closeSheet();
+      printKot({
+        title: 'OFFLINE ORDER BILL', stream: 'Restaurant (dine-in / counter)', who: party,
+        items, menu: db.menu, total: received, mode: offline.mode, waiter, time: now()
+      });
+      return;
+    }
     if (isOnline) {
       const oid = online.oid.trim() || `ORD-${Date.now().toString().slice(-6)}`;
       const saved = await actions.addOnlineOrder({ plat: online.plat, oid, amount: value, lines: items });
@@ -83,16 +100,17 @@ export function KotSheet() {
 
   return (
     <Sheet
-      title={isOnline ? 'Online delivery slip' : 'Room service slip'}
+      title={isOnline ? 'Online delivery slip' : isOffline ? 'Offline order' : 'Room service slip'}
       footer={
         <button type="button" className="btn p" disabled={saving || !ready} onClick={saveAndPrint}>
-          {saving ? 'Saving…' : `Save & Print${total ? ` · ${money(isOnline ? value : total)}` : ''}`}
+          {saving ? 'Saving…' : `Save & Print${total ? ` · ${money(payable)}` : ''}`}
         </button>
       }
     >
       <div className="chips" style={{ marginBottom: 10 }}>
-        <button type="button" className={isOnline ? '' : 'on'} onClick={() => setType('room')}>Room service</button>
+        <button type="button" className={type === 'room' ? 'on' : ''} onClick={() => setType('room')}>Room service</button>
         <button type="button" className={isOnline ? 'on' : ''} onClick={() => setType('online')}>Online delivery</button>
+        <button type="button" className={isOffline ? 'on' : ''} onClick={() => setType('offline')}>Offline order</button>
       </div>
       {isOnline ? (
         <>
@@ -107,6 +125,16 @@ export function KotSheet() {
             <Field label="Order value (₹)" type="number" placeholder={String(total || 'Menu total')} value={online.amount} onChange={setO('amount')} />
           </Row2>
           <Field label="Note on slip" placeholder="Less spicy, no onion…" value={online.note} onChange={setO('note')} />
+        </>
+      ) : isOffline ? (
+        <>
+          <Field label="Customer / table" placeholder="Walk-in, Table 4…" value={offline.party} onChange={setF('party')} />
+          <Row2>
+            <Field label="Amount received (₹)" type="number" min="0" placeholder={String(total || 'Menu total')} value={offline.amount} onChange={setF('amount')} />
+            <Field as="select" label="Payment mode" value={offline.mode} onChange={setF('mode')}>
+              {['Cash', 'UPI', 'Card', 'Bank'].map((m) => <option key={m}>{m}</option>)}
+            </Field>
+          </Row2>
         </>
       ) : (
       <Row2>

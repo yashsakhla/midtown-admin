@@ -353,44 +353,54 @@ export function downloadExcel({ title, date, head, rows }) {
 
 /* ------------------------------------------------------------ guest bill */
 
-function billDocument({ title, sections, guest, address, gstin, room, checkIn, checkInTime, checkOut, checkOutTime, no, payments, note }) {
+/** Same layout as the room GST invoice (`printRoomInvoice`), with one row per bill line. */
+function billDocument({ title, sections, guest, address, gstin, room, persons, checkIn, checkInTime, checkOut, checkOutTime, no, payments, note }) {
   const live = sections.filter((s) => s.lines.length);
-  const rows = live.map((s) => `
-    <tr class="sec"><td colspan="4">${esc(s.title)} ${s.rate > 0 ? `<span>· GST ${s.rate}%</span>` : ''}</td></tr>
-    ${s.lines.map((l) => `<tr><td>${esc(l.d)}</td><td class="r">${esc(l.q)}</td><td class="r">${f(l.rate)}</td><td class="r">${f(l.amount)}</td></tr>`).join('')}`).join('');
-
-  const tax = live.map((s) => `<tr><td>${esc(s.title)}</td><td class="r">${s.rate}%</td><td class="r">${f(s.taxable)}</td>
-    <td class="r">${f(s.cgst)}</td><td class="r">${f(s.sgst)}</td><td class="r">${f(s.total)}</td></tr>`).join('');
-
-  const total = live.reduce((a, s) => a + s.total, 0);
-  const cgst = live.reduce((a, s) => a + s.cgst, 0);
-  const sgst = live.reduce((a, s) => a + s.sgst, 0);
-  const taxable = live.reduce((a, s) => a + s.taxable, 0);
+  const sum = (k) => live.reduce((a, s) => a + s[k], 0);
+  const [taxable, cgst, sgst, total] = ['taxable', 'cgst', 'sgst', 'total'].map(sum);
+  const grand = Math.round(total);
+  const roundOff = grand - total;
+  // GST is worked out per section, so each line carries its share at the section's rate.
+  const rows = live.map((s) => `${live.length > 1 ? `<tr class="sec"><td colspan="8">${esc(s.title)}</td></tr>` : ''}
+    ${s.lines.map((l) => {
+      const half = (l.amount * s.rate) / 200;
+      return `<tr><td>${esc(l.d)}</td><td class="c">${s.key === 'other' ? '' : '9963'}</td><td class="r">${esc(l.q)}</td><td class="r">${f(l.rate)}</td>
+        <td class="r">${f(l.amount)}</td><td class="r">${f(half)}<br><small>${s.rate / 2}%</small></td><td class="r">${f(half)}<br><small>${s.rate / 2}%</small></td><td class="r">${f(l.amount + half * 2)}</td></tr>`;
+    }).join('')}`).join('');
 
   return letterhead(`
     <h1 class="lh-title">${esc(title)}</h1>
     <div class="lh-meta">
-      <div class="lh-box"><span class="lh-k">Guest</span><b>${esc(guest)}</b><br>Room: ${esc(room)}${address ? `<br>Address: ${esc(address)}` : ''}${gstin ? `<br>GSTIN: ${esc(gstin)}` : ''}</div>
-      ${no ? `<div class="lh-box r"><span class="lh-k">Bill details</span>Bill no: <b>${esc(no)}</b></div>` : ''}
+      <div class="lh-box"><span class="lh-k">Billed to</span><b>${esc(guest)}</b>${address ? `<br>Address: ${esc(address)}` : ''}<br>GSTIN: ${esc(gstin || 'Unregistered')}</div>
+      <div class="lh-box r"><span class="lh-k">Invoice details</span>${no ? `Invoice no: <b>${esc(no)}</b><br>` : ''}Date &amp; time: ${printedAt()}</div>
     </div>
-    <div class="lh-meta">
-      <div class="lh-box"><span class="lh-k">Check-in date &amp; time</span><b>${esc(fmtStamp(checkIn, checkInTime))}</b></div>
-      <div class="lh-box r"><span class="lh-k">Check-out date &amp; time</span><b>${esc(fmtStamp(checkOut, checkOutTime))}</b></div>
+    <div class="lh-grid">
+      <div><span class="lh-k">Room</span><b>${esc(room)}</b></div>
+      <div><span class="lh-k">No. of persons</span><b>${esc(persons)}</b></div>
+      <div><span class="lh-k">Check-in</span><b>${esc(fmtStamp(checkIn, checkInTime))}</b></div>
+      <div><span class="lh-k">Check-out</span><b>${esc(fmtStamp(checkOut, checkOutTime))}</b></div>
     </div>
     <table class="lh-t">
-      <thead><tr><th>Description</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead>
+      <thead><tr><th>Description</th><th class="c">HSN/SAC</th><th class="r">Nights / Qty</th><th class="r">Rate</th>
+        <th class="r">Taxable</th><th class="r">CGST</th><th class="r">SGST</th><th class="r">Amount</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
-    ${cgst + sgst > 0 ? `<table class="lh-t lh-small">
-      <thead><tr><th>Tax summary</th><th class="r">GST</th><th class="r">Taxable</th><th class="r">CGST</th><th class="r">SGST</th><th class="r">Total</th></tr></thead>
-      <tbody>${tax}</tbody>
-      <tfoot><tr><td>Total</td><td></td><td class="r">${f(taxable)}</td><td class="r">${f(cgst)}</td><td class="r">${f(sgst)}</td><td class="r">${f(total)}</td></tr></tfoot>
-    </table>` : ''}
-    ${totalsBox([], 'Amount payable', total)}
+    ${totalsBox([
+      ['Taxable value', f(taxable)], ['CGST', f(cgst)], ['SGST', f(sgst)],
+      ...(Math.abs(roundOff) >= 0.005 ? [['Round off', f(roundOff)]] : [])
+    ], 'Total payable', grand)}
     ${payments?.length ? `<p class="lh-note">Paid by: ${payments.map((p) => `${esc(p.mode)} ₹${f(p.amount)}`).join(' · ')}</p>` : ''}
     ${note ? `<p class="lh-note">${esc(note)}</p>` : ''}
-    ${signature('Guest signature')}
-    <p class="lh-note">Thank you for staying with us.</p>`, { footer: false });
+    ${signature()}`, { footer: false });
+}
+
+/** Food on its own prints as an 80 mm restaurant slip, like a KOT. */
+function foodSlip(s, { guest, room }) {
+  printKot({
+    title: 'FOOD BILL', stream: 'Room service', who: [room, guest].filter(Boolean).join(' · '), bySection: false,
+    items: s.lines.map((l) => ({ n: l.d, q: l.q, p: l.rate })),
+    total: s.total, note: s.rate > 0 ? `Total includes GST ${s.rate}%` : ''
+  });
 }
 
 /**
@@ -407,11 +417,12 @@ export function printBill({ bill, which = 'combined', ...meta }) {
     sheets = live.map((s) => doc([s], `${s.title} bill`));
   } else if (which === 'combined') {
     const taxed = live.some((s) => s.rate > 0);
-    sheets = [doc(live, meta.title || (taxed ? 'Tax invoice — combined bill' : 'Combined bill'))];
+    sheets = [doc(live, meta.title || (taxed ? 'Tax Invoice' : 'Combined bill'))];
   } else {
     const s = bill.sections.find((x) => x.key === which);
     if (!s?.lines.length) return false;
-    sheets = [doc([s], `${s.title} bill`)];
+    if (which === 'food') { foodSlip(s, meta); return true; }
+    sheets = [doc([s], meta.title || (which === 'stay' ? 'Tax Invoice — Room' : `${s.title} bill`))];
   }
   printA4(...sheets);
   return true;

@@ -631,7 +631,7 @@ export function HotelProvider({ children }) {
 
   /* ---------------------------------------------------------- restaurant */
 
-  const settleBill = useCallback(async (cart, table, mode) => {
+  const settleBill = useCallback(async (cart, table, mode, amount) => {
     if (dayBlocked()) return false;
     const total = cart.reduce((s, c) => s + c.p * c.q, 0);
     const ok = await run(async () => {
@@ -642,6 +642,8 @@ export function HotelProvider({ children }) {
       const kot = one(res, 'kot');
       await api.post('/bills/settle', {
         kotIds: [kot.id], mode: modeOut(mode === 'Room charge' ? 'Cash' : mode),
+        // Sent only when the money taken differs from the menu total.
+        amount: amount != null && amount !== total ? dec(amount) : undefined,
         businessDate: businessDate(), time: now()
       });
     }, 'Bill settled and posted', { close: false });

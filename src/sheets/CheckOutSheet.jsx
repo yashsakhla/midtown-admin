@@ -102,7 +102,7 @@ export function CheckOutSheet({ no }) {
 
   /* ---- printing ---- */
   const meta = {
-    guest: room.guest || '', address: room.address, gstin: room.gstin, room: `${room.no} · ${room.type}`,
+    guest: room.guest || '', address: room.address, gstin: room.gstin, room: `${room.no} · ${room.type}`, persons: room.guests,
     checkIn: stamps.checkInDate, checkInTime: stamps.checkInTime,
     checkOut: stamps.checkOutDate, checkOutTime: stamps.checkOutTime,
     no: room.stayId ? `MTH-${String(room.stayId).slice(-6).toUpperCase()}` : '',
